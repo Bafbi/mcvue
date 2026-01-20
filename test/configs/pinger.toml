@@ -16,4 +16,23 @@ interval = "15s"
 
 [[servers]]
 name = "hyping"
-address = "play.hyping.fr"
+address = "mc.hyping.fr"
+
+[[servers]]
+name = "chunklock"
+address = "sp.chunklock.com"
+
+# MC.EVOLUCRAFT.FR
+[[servers]]
+name = "evolucraft"
+address = "mc.evolucraft.fr"
+
+# MC.HADARIA.FR
+[[servers]]
+name = "hadaria"
+address = "mc.hadaria.fr"
+
+# oneblockfrance.fr
+[[servers]]
+name = "oneblockfrance"
+address = "oneblockfrance.fr"
