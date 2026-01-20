@@ -45,10 +45,10 @@ services:
     volumes:
       - "./otel-collector.yml:/etc/otel-collector.yml:ro"
 
-  aspire-dashboard:
-    image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
-    ports:
-      - "18888:18888"
+  # aspire-dashboard:
+  #   image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
+  #   ports:
+  #     - "18888:18888"
 
   clickhouse:
     image: clickhouse/clickhouse-server:25.5.6
@@ -171,16 +171,18 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
-      aspire-dashboard:
-        condition: service_started
-      signoz-otel-collector:
-        condition: service_started
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: "otel-collector:4317"
       OTEL_EXPORTER_OTLP_INSECURE: "true"
       OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
     volumes:
       - "./configs/pinger.toml:/app/pinger.toml:ro"
+
+# networks:
+#   default:
+#     driver: bridge
+#     driver_opts:
+#       com.docker.network.driver.mtu: "1280"
 
 volumes:
   signoz-clickhouse:
