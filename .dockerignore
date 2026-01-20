@@ -1,0 +1,15 @@
+.git
+**/.DS_Store
+**/node_modules
+**/bin
+**/.cache
+**/.idea
+**/.vscode
+**/*.log
+**/*.tmp
+**/tmp
+**/dist
+**/coverage
+**/.env
+**/signoz
+**/data

@@ -1,0 +1,11 @@
+experimental_monorepo_root = true
+
+[monorepo]
+config_roots = [
+"pinger"
+]
+
+[tools]
+biome = "latest"
+go = "1.25"
+golangci-lint = "latest"
