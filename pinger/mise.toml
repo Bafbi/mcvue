@@ -1,0 +1,36 @@
+[tools]
+go = "1.25"
+golangci-lint = "latest"
+
+[env]
+# Add any environment variables used by tests or builds
+GOMAXPROCS = "2"
+
+# Pinger scoped tasks
+[tasks.fmt]
+description = "Format pinger go files"
+run = "gofmt -w ."
+
+[tasks."fmt:check"]
+description = "Check pinger formatting (no changes)"
+run = "gofmt -l ."
+
+[tasks.lint]
+description = "Run golangci-lint for pinger"
+run = "golangci-lint run ./..."
+
+[tasks.test]
+description = "Run unit tests for pinger"
+run = "go test ./..."
+
+[tasks.check]
+description = "Run lint and tests for pinger"
+depends = [":lint", ":test"]
+run = "echo 'pinger checks completed'"
+
+[tasks."container:build"]
+description = "Build pinger container image"
+dir = "{{config_root}}/.."
+run = '''
+    docker build -t mcvue/pinger:latest -f pinger/Dockerfile .
+'''

@@ -1,0 +1,8 @@
+bin/
+*.log
+*.tmp
+.tmp/
+.cache/
+.idea/
+.vscode/
+**/.DS_Store
