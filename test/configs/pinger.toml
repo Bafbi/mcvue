@@ -1,0 +1,19 @@
+[service]
+name = "pinger"
+
+[defaults]
+interval = "30s"
+timeout = "5s"
+backoff_initial = "30s"
+backoff_max = "2m"
+backoff_multiplier = 2.0
+
+[[servers]]
+name = "local"
+address = "mc"
+port = 25565
+interval = "15s"
+
+[[servers]]
+name = "hyping"
+address = "play.hyping.fr"
