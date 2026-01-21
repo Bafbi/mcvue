@@ -2,17 +2,17 @@
 name = "pinger"
 
 [defaults]
-interval = "30s"
+interval = "10s"
 timeout = "5s"
-backoff_initial = "30s"
+backoff_initial = "20s"
 backoff_max = "2m"
-backoff_multiplier = 2.0
+backoff_multiplier = 1.2
 
 [[servers]]
 name = "local"
 address = "mc"
 port = 25565
-interval = "15s"
+interval = "30s"
 
 [[servers]]
 name = "hyping"

@@ -6,10 +6,6 @@ receivers:
 
 exporters:
   debug:
-  otlp/aspire:
-    endpoint: http://aspire-dashboard:18889
-    tls:
-      insecure: true
   otlp/signoz:
     endpoint: signoz-otel-collector:4317
     tls:
@@ -24,4 +20,7 @@ service:
   pipelines:
     metrics:
       receivers: [otlp]
-      exporters: [debug, otlp/aspire, otlp/signoz]
+      exporters: [debug, otlp/signoz]
+    logs:
+      receivers: [otlp]
+      exporters: [debug, otlp/signoz]

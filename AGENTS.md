@@ -8,15 +8,6 @@ This document is the shared guidance for agentic coding tools in this repository
 - Prefer `mise run <task>` over ad-hoc commands when tasks exist.
 - If a tool or flag is unfamiliar, ask or fetch docs before using it.
 
-## 2. Planning & Implementation
-- **Mandatory planning phase:** before any new feature, create or update `IMPLEMENTATION_PLAN.md`.
-  1. Draft detailed steps and verification strategy.
-  2. Present the plan to the user.
-  3. **Stop and wait** for approval before coding.
-  4. Do not commit `IMPLEMENTATION_PLAN.md` (add to `.gitignore` if needed).
-- Keep `PLAN.md` in sync with project direction.
-- If scope changes after approval, update the plan and re-approve.
-
 ## 3. Git Workflow & Commits
 When asked to commit, follow the two-step process:
 

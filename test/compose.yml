@@ -178,11 +178,26 @@ services:
     volumes:
       - "./configs/pinger.toml:/app/pinger.toml:ro"
 
-# networks:
-#   default:
-#     driver: bridge
-#     driver_opts:
-#       com.docker.network.driver.mtu: "1280"
+  lister:
+    build:
+      context: ..
+      dockerfile: ./lister/Dockerfile
+    depends_on:
+      otel-collector:
+        condition: service_started
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: "otel-collector:4317"
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      LISTER_CONFIG_PATH: "/app/lister.config.toml"
+    volumes:
+      - "./configs/lister.toml:/app/lister.config.toml:ro"
+
+networks:
+  default:
+    driver: bridge
+    driver_opts:
+      com.docker.network.driver.mtu: "1280"
 
 volumes:
   signoz-clickhouse:
