@@ -67,16 +67,20 @@ func (list *stringList) Set(value string) error {
 
 func Run() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
-	log.Println("Starting pinger service...")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	configPath := flag.String("config", "pinger.toml", "Path to pinger config")
+	otlpEndpoint := flag.String("otlp-endpoint", "", "OTLP collector endpoint")
+	once := flag.Bool("once", false, "Run one ping iteration and exit")
 	var cliServers stringList
 	flag.Var(&cliServers, "server", "Server to ping (host:port). Can be repeated")
 
-	flag.Parse()
+	verboseCount, filteredArgs := parseVerboseArgs(os.Args[1:])
+	if err := flag.CommandLine.Parse(filteredArgs); err != nil {
+		os.Exit(2)
+	}
 
 	log.Println("Loading config from:", *configPath)
 	cfg, err := loadConfig(*configPath)
@@ -86,6 +90,23 @@ func Run() {
 	}
 	log.Println("Config loaded successfully")
 
+	endpoint := normalizeEndpoint(*otlpEndpoint)
+	logProvider, logger, err := setupLogging(ctx, cfg.Service.Name, endpoint, verboseCount)
+	if err != nil {
+		log.Println("OpenTelemetry logging setup failed:", err)
+	} else {
+		configureLogging(logger)
+		defer func() {
+			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer shutdownCancel()
+			if err := logProvider.Shutdown(shutdownCtx); err != nil {
+				log.Println("OpenTelemetry logging shutdown failed:", err)
+			}
+		}()
+	}
+
+	log.Println("Starting pinger service...")
+
 	servers, err := resolveServers(cfg, cliServers)
 	if err != nil {
 		log.Println("Failed to resolve servers:", err)
@@ -93,7 +114,7 @@ func Run() {
 	}
 	log.Printf("Resolved %d servers\n", len(servers))
 
-	meterProvider, err := setupMetrics(ctx, cfg.Service.Name)
+	meterProvider, err := setupMetrics(ctx, cfg.Service.Name, endpoint)
 	if err != nil {
 		log.Println("OpenTelemetry setup failed:", err)
 		os.Exit(1)
@@ -116,6 +137,11 @@ func Run() {
 	if err := registerMetrics(store); err != nil {
 		log.Println("OpenTelemetry metrics registration failed:", err)
 		os.Exit(1)
+	}
+
+	if *once {
+		runOnce(ctx, servers, store, telemetry)
+		return
 	}
 
 	var wg sync.WaitGroup
@@ -198,6 +224,57 @@ func splitAddress(address string, port int) (string, int, error) {
 		port = DefaultServer.Port
 	}
 	return address, port, nil
+}
+
+func runOnce(ctx context.Context, servers []serverSpec, store *metricsStore, telemetry *pingerTelemetry) {
+	for _, server := range servers {
+		status, err := pingServer(ctx, server)
+		if err != nil {
+			log.Printf("Ping failed for %s: %v", server.Name, err)
+			store.update(server.Name, statusSnapshot{
+				Up:         false,
+				ServerName: server.Name,
+			})
+			telemetry.recordPing(ctx, server.Name, false)
+			continue
+		}
+		log.Printf("Ping success for %s: %dms", server.Name, int64(status.LatencyMs))
+		store.update(server.Name, statusSnapshot{
+			LatencyMs:       status.LatencyMs,
+			PlayersOnline:   status.PlayersOnline,
+			PlayersMax:      status.PlayersMax,
+			VersionName:     status.VersionName,
+			VersionProtocol: status.VersionProtocol,
+			Description:     status.Description,
+			Up:              true,
+			ServerName:      server.Name,
+		})
+		telemetry.recordPing(ctx, server.Name, true)
+	}
+}
+
+func parseVerboseArgs(args []string) (int, []string) {
+	verboseCount := 0
+	filtered := make([]string, 0, len(args))
+	for _, arg := range args {
+		switch arg {
+		case "-v", "--v":
+			verboseCount++
+		case "-vv":
+			verboseCount += 2
+		case "-vvv":
+			verboseCount += 3
+		case "-vvvv":
+			verboseCount += 4
+		default:
+			if strings.HasPrefix(arg, "-v") && len(arg) > 2 {
+				verboseCount += strings.Count(arg[1:], "v")
+				continue
+			}
+			filtered = append(filtered, arg)
+		}
+	}
+	return verboseCount, filtered
 }
 
 func runServerLoop(ctx context.Context, server serverSpec, store *metricsStore, telemetry *pingerTelemetry) {

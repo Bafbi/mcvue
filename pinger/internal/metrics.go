@@ -105,10 +105,14 @@ func (store *metricsStore) snapshot() map[string]statusSnapshot {
 	return copy
 }
 
-func setupMetrics(ctx context.Context, serviceName string) (*sdkmetric.MeterProvider, error) {
+func setupMetrics(
+	ctx context.Context,
+	serviceName string,
+	endpoint string,
+) (*sdkmetric.MeterProvider, error) {
 	exporter, err := otlpmetricgrpc.New(
 		ctx,
-		otlpmetricgrpc.WithEndpoint(normalizeEndpoint()),
+		otlpmetricgrpc.WithEndpoint(endpoint),
 		otlpmetricgrpc.WithInsecure(),
 	)
 	if err != nil {
@@ -132,8 +136,10 @@ func setupMetrics(ctx context.Context, serviceName string) (*sdkmetric.MeterProv
 	return meterProvider, nil
 }
 
-func normalizeEndpoint() string {
-	endpoint := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+func normalizeEndpoint(endpoint string) string {
+	if endpoint == "" {
+		endpoint = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	}
 	if endpoint == "" {
 		return "localhost:4317"
 	}
