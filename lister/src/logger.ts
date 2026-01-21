@@ -1,6 +1,7 @@
 import type { Counter, Histogram } from "@opentelemetry/api";
 import { metrics } from "@opentelemetry/api";
-import { logs } from "@opentelemetry/api-logs";
+import type { Logger } from "@opentelemetry/api-logs";
+import { logs, SeverityNumber } from "@opentelemetry/api-logs";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-grpc";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-grpc";
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -22,7 +23,17 @@ export type LoggerOptions = {
 	serviceName: string;
 	serviceVersion: string;
 	endpoint?: string;
-	verbose?: boolean;
+	stdoutLevel?: number;
+};
+
+export type AppLogger = {
+	logger: Logger;
+	stdoutLevel: number;
+	debug: (message: string, attributes?: Record<string, unknown>) => void;
+	info: (message: string, attributes?: Record<string, unknown>) => void;
+	warn: (message: string, attributes?: Record<string, unknown>) => void;
+	error: (message: string, attributes?: Record<string, unknown>) => void;
+	shutdown: () => Promise<void>;
 };
 
 export type ListerMetrics = {
@@ -32,7 +43,7 @@ export type ListerMetrics = {
 	httpRequestsTotal: Counter;
 };
 
-export const initLogger = (options: LoggerOptions) => {
+export const initLogger = (options: LoggerOptions): AppLogger => {
 	const resource = resourceFromAttributes({
 		[SEMRESATTRS_SERVICE_NAME]: options.serviceName,
 		[SEMRESATTRS_SERVICE_VERSION]: options.serviceVersion,
@@ -68,12 +79,58 @@ export const initLogger = (options: LoggerOptions) => {
 	registerMetrics(metricSet);
 	logs.setGlobalLoggerProvider(provider);
 	const logger = logs.getLogger(options.serviceName, options.serviceVersion);
+	const stdoutLevel = options.stdoutLevel ?? 0;
+	const shouldWrite = (severityNumber: SeverityNumber): boolean => {
+		const level = stdoutLevel;
+		if (level >= 4) {
+			return true;
+		}
+		if (level === 3) {
+			return severityNumber >= SeverityNumber.INFO;
+		}
+		if (level === 2) {
+			return severityNumber >= SeverityNumber.WARN;
+		}
+		if (level === 1) {
+			return severityNumber >= SeverityNumber.ERROR;
+		}
+		return false;
+	};
+	const emit = (
+		severityNumber: SeverityNumber,
+		severityText: string,
+		message: string,
+		attributes?: Record<string, unknown>,
+	): void => {
+		logger.emit({
+			severityNumber,
+			severityText,
+			body: message,
+			attributes,
+		});
+		if (shouldWrite(severityNumber)) {
+			const stream =
+				severityNumber >= SeverityNumber.ERROR
+					? process.stderr
+					: process.stdout;
+			const payload = attributes ? ` ${JSON.stringify(attributes)}` : "";
+			stream.write(`[${severityText}] ${message}${payload}\n`);
+		}
+	};
 	return {
 		logger,
+		stdoutLevel,
+		debug: (message, attributes) =>
+			emit(SeverityNumber.DEBUG, "DEBUG", message, attributes),
+		info: (message, attributes) =>
+			emit(SeverityNumber.INFO, "INFO", message, attributes),
+		warn: (message, attributes) =>
+			emit(SeverityNumber.WARN, "WARN", message, attributes),
+		error: (message, attributes) =>
+			emit(SeverityNumber.ERROR, "ERROR", message, attributes),
 		shutdown: async () => {
 			await meterProvider.shutdown();
 			await provider.shutdown();
 		},
-		verbose: Boolean(options.verbose),
 	};
 };

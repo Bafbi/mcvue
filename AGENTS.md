@@ -94,3 +94,36 @@ Use `mise` tasks when available.
 
 ## 8. External Rule Files
 - No `.cursor/rules/`, `.cursorrules`, or `.github/copilot-instructions.md` present at this time.
+
+## 9. Telemetry & Observability Standards
+
+All services must implement OpenTelemetry (OTLP) for observability.
+
+### Architecture
+- **Protocol**: OTLP gRPC or HTTP (gRPC preferred for internal services).
+- **Transport**: Direct export to the central collector defined by `OTEL_EXPORTER_OTLP_ENDPOINT`.
+- **Signals**: Logs, Metrics, and Traces (where applicable).
+
+### Logging Implementation
+- **Dual-Sink Strategy**:
+  1. **OTLP Sink**: ALWAYS emit all logs (DEBUG through FATAL) to the OTLP collector.
+  2. **Console Sink**: Emit logs to `stdout`/`stderr` based on a verbosity flag.
+- **Verbosity Control**:
+  - Implement a `-v` flag to control local console output level.
+  - `-v`: ERROR only
+  - `-vv`: WARN+
+  - `-vvv`: INFO+
+  - `-vvvv`: DEBUG+
+  - **Default**: Silent or minimal critical errors only.
+- **Structured Data**: Use attributes/fields for context (e.g., `source`, `duration_ms`, `error.message`) instead of embedding variable data in the message string.
+
+### Metrics Guidelines
+- **Naming**: Use `snake_case` with service prefix (e.g., `lister_jobs_total`).
+- **Standard Metrics**:
+  - `<service>_jobs_total` (Counter): Count of job executions (label: status=success/failure).
+  - `<service>_job_duration_seconds` (Histogram): Execution time distribution.
+  - `http_requests_total` (Counter): Outgoing request count (label: method, status_code).
+
+### Configuration
+- Support standard OTEL environment variables (e.g., `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`).
+- Allow CLI overrides for endpoints and local verbosity.

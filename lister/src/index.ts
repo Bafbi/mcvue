@@ -42,27 +42,39 @@ const main = async () => {
 		serviceName,
 		serviceVersion: version,
 		endpoint: otlpEndpoint,
-		verbose: (parsed.verbose ?? 0) >= 4,
+		stdoutLevel: parsed.verbose ?? 0,
+	});
+	logger.info("Lister service starting", {
+		configPath,
+		serviceName,
+		otlpEndpoint,
+		once: Boolean(parsed.once),
 	});
 	const sources = buildSources(config.defaults, config.sources);
 	if (sources.length === 0) {
 		throw new Error("No enabled sources configured.");
 	}
+	logger.info("Sources resolved", {
+		total: sources.length,
+		sources: sources.map((source) => source.id),
+	});
 	if (parsed.once) {
 		for (const source of sources) {
 			await runOnce(logger, source);
 		}
+		logger.info("Lister run complete");
 		await logger.shutdown();
 		return;
 	}
 	const service = startService(logger, sources);
-	const handleSignal = async () => {
+	const handleSignal = async (signal: string) => {
+		logger.info("Lister shutdown requested", { signal });
 		service.stop();
 		await logger.shutdown();
 		process.exit(0);
 	};
-	process.on("SIGINT", handleSignal);
-	process.on("SIGTERM", handleSignal);
+	process.on("SIGINT", () => handleSignal("SIGINT"));
+	process.on("SIGTERM", () => handleSignal("SIGTERM"));
 };
 
 try {

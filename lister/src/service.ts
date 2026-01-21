@@ -1,13 +1,12 @@
 import type { Logger } from "@opentelemetry/api-logs";
 import type { ListerDefaults, ListerSourceConfig } from "./config";
-import type { ListerMetrics } from "./logger";
+import type { AppLogger, ListerMetrics } from "./logger";
 import { getMetrics } from "./metrics";
 import { scrapersById } from "./scrapers";
 import type { Scraper, ScraperOptions, ServerEntry } from "./types";
 
-export type ServiceLogger = {
+export type ServiceLogger = AppLogger & {
 	logger: Logger;
-	verbose: boolean;
 };
 
 const resolveMetrics = (): ListerMetrics | null => {
@@ -71,9 +70,7 @@ const logEntry = (
 			sponsored: entry.sponsored,
 		},
 	});
-	if (service.verbose) {
-		process.stdout.write(`${JSON.stringify(entry)}\n`);
-	}
+	service.debug("Scraped server entry", { source: sourceId, entry });
 };
 
 const logRunSummary = (
@@ -91,11 +88,11 @@ const logRunSummary = (
 			duration_ms: durationMs,
 		},
 	});
-	if (service.verbose) {
-		process.stdout.write(
-			`source=${sourceId} entries=${count} durationMs=${durationMs}\n`,
-		);
-	}
+	service.info("Scrape completed", {
+		source: sourceId,
+		entries: count,
+		durationMs,
+	});
 };
 
 const logError = (
@@ -112,9 +109,7 @@ const logError = (
 			error: message,
 		},
 	});
-	if (service.verbose) {
-		process.stderr.write(`source=${sourceId} error=${message}\n`);
-	}
+	service.error("Scrape failed", { source: sourceId, error: message });
 };
 
 export type SourceRuntimeConfig = {
@@ -200,6 +195,10 @@ export const startService = (
 	const timers: NodeJS.Timeout[] = [];
 	for (const source of sources) {
 		const execute = () => {
+			service.info("Scrape starting", {
+				source: source.id,
+				intervalMs: source.intervalMs,
+			});
 			void runOnce(service, source);
 		};
 		execute();
