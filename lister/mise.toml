@@ -1,0 +1,8 @@
+[tasks.install]
+run = "bun install"
+
+[tasks.service]
+run = "bun run service"
+
+[tasks.service-once]
+run = "bun run service:once"

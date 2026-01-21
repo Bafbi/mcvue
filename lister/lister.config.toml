@@ -1,0 +1,14 @@
+[service]
+name = "lister"
+
+[defaults]
+interval = "30m"
+max_pages = 1
+concurrency = 5
+
+[[sources]]
+id = "serveur-prive"
+enabled = true
+interval = "15m"
+max_pages = 3
+concurrency = 5
