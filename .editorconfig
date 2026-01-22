@@ -1,0 +1,65 @@
+# Top-most EditorConfig file
+root = true
+
+# ==============================================================================
+# Global Default Settings
+# ==============================================================================
+# - Defaults to 2 spaces (standard for JS/TS/Bun, JSON, YAML, HTML, CSS)
+# - UNIX-style newlines (LF)
+# - UTF-8 character set
+# ==============================================================================
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 2
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# ==============================================================================
+# Go (Golang)
+# ==============================================================================
+# Go requires tabs for indentation (enforced by gofmt).
+# indent_size=4 is set for visual preference in editors.
+[*.go]
+indent_style = tab
+indent_size = 4
+
+# ==============================================================================
+# Docker
+# ==============================================================================
+# 4 spaces is preferred in Dockerfiles to improve readability of
+# multi-line run commands using backslash continuations.
+[{Dockerfile,*.dockerfile}]
+indent_style = space
+indent_size = 4
+
+# ==============================================================================
+# Makefiles
+# ==============================================================================
+# Makefiles require hard tabs.
+[Makefile]
+indent_style = tab
+
+# ==============================================================================
+# Markdown
+# ==============================================================================
+# Markdown often uses trailing whitespace (2 spaces) to indicate a line break.
+# We disable automatic trimming here.
+[*.{md,markdown}]
+trim_trailing_whitespace = false
+
+# ==============================================================================
+# Shell Scripts
+# ==============================================================================
+# 2 spaces is the Google Shell Style Guide recommendation, matching our root.
+# Explicitly listed here for clarity if you want to change it later.
+[*.{sh,bash,zsh}]
+indent_size = 2
+
+# ==============================================================================
+# git
+# ==============================================================================
+[*.gitconfig]
+indent_style = tab
+indent_size = 4
