@@ -17,7 +17,9 @@
 		"@opentelemetry/sdk-metrics": "2.1.0",
 		"@opentelemetry/semantic-conventions": "1.38.0",
 		"cheerio": "1.1.2",
-		"smol-toml": "1.4.0"
+		"commander": "^14.0.2",
+		"smol-toml": "1.4.0",
+		"zod": "^4.3.5"
 	},
 	"devDependencies": {
 		"bun-types": "latest"

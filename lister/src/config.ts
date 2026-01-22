@@ -23,8 +23,6 @@ export type ListerServiceConfig = {
 	sources?: ListerSourceConfig[];
 };
 
-const DEFAULT_CONFIG_PATH = "lister.config.toml";
-
 const normalizeDefaults = (defaults: Record<string, unknown> | undefined) => {
 	if (!defaults) return undefined;
 	return {
@@ -61,12 +59,6 @@ const normalizeSource = (
 		concurrency:
 			typeof input.concurrency === "number" ? input.concurrency : undefined,
 	};
-};
-
-export const resolveConfigPath = (args: string[]): string => {
-	const flag = args.find((arg) => arg.startsWith("--config="));
-	if (flag) return flag.split("=")[1];
-	return process.env.LISTER_CONFIG_PATH ?? DEFAULT_CONFIG_PATH;
 };
 
 export const loadListerConfig = async (
