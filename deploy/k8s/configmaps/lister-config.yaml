@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lister-config
+  labels:
+    app.kubernetes.io/name: lister
+    app.kubernetes.io/part-of: mcvue
+data:
+  lister.config.toml: |
+    [service]
+    name = "lister"
+
+    [defaults]
+    interval = "30m"
+    max_pages = 1
+    concurrency = 3
+
+    [[sources]]
+    id = "serveur-prive"
+    enabled = true
+    interval = "15m"
+    max_pages = 2
+    concurrency = 3

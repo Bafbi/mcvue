@@ -1,9 +1,9 @@
-experimental_monorepo_root = true
+monorepo_root = true
 
 [monorepo]
 config_roots = [
-"pinger",
-"lister"
+  "pinger",
+  "lister"
 ]
 
 [tools]
@@ -11,3 +11,89 @@ biome = "latest"
 bun = "latest"
 go = "1.25"
 golangci-lint = "latest"
+kubectl = "latest"
+kustomize = "latest"
+shellcheck = "latest"
+"github:moby/buildkit" = "latest"
+
+# Root tasks orchestrate the service-scoped tasks declared in pinger/ and
+# lister/ (mise monorepo `//` syntax) plus repository-wide checks.
+[tasks.check]
+description = "Run the full repository check (services, biome, compose)"
+depends = [
+  "//pinger:check",
+  "//lister:check",
+  "biome:check",
+  "compose:config"
+]
+
+[tasks.lint]
+description = "Lint every service and the repository files"
+depends = [
+  "//pinger:lint",
+  "//lister:lint",
+  "biome:check"
+]
+
+[tasks.test]
+description = "Run every service test suite"
+depends = [
+  "//pinger:test",
+  "//lister:test"
+]
+
+[tasks.fmt]
+description = "Format every service and the repository files"
+depends = [
+  "//pinger:fmt",
+  "//lister:fmt"
+]
+run = "biome check --write ."
+
+[tasks."fmt:check"]
+description = "Verify formatting without changing files"
+depends = [
+  "//pinger:fmt:check",
+  "//lister:fmt:check",
+  "biome:check"
+]
+
+[tasks."biome:check"]
+description = "Check Markdown, JSON and YAML formatting/lint with Biome"
+run = "biome check ."
+
+[tasks."compose:config"]
+description = "Validate the local compose stack"
+run = "docker compose -f test/compose.yml config --quiet"
+
+[tasks."compose:up"]
+description = "Start the local compose stack"
+run = "docker compose -f test/compose.yml up -d"
+
+[tasks."compose:down"]
+description = "Stop the local compose stack"
+run = "docker compose -f test/compose.yml down"
+
+[tasks."compose:logs"]
+description = "Follow the local collector logs"
+run = "docker compose -f test/compose.yml logs -f otel-collector"
+
+[tasks."compose:ps"]
+description = "Show the local compose stack status"
+run = "docker compose -f test/compose.yml ps"
+
+[tasks."cluster:build"]
+description = "Build and push pinger/lister images to the in-cluster registry"
+run = "scripts/build-images.sh"
+
+[tasks."cluster:deploy"]
+description = "Apply the mcvue-audit manifests and wait for rollout"
+run = "scripts/deploy.sh"
+
+[tasks."cluster:validate"]
+description = "Run the deterministic once-jobs and assert telemetry/ping/scrape output"
+run = "scripts/validate.sh"
+
+[tasks."cluster:down"]
+description = "Delete the mcvue-audit namespace"
+run = "scripts/teardown.sh"

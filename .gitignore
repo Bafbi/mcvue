@@ -21,6 +21,10 @@
 # Dependency directories (remove the comment below to include it)
 # vendor/
 
+### mcvue ###
+audit-report.html
+deploy/.kustomize-overlay.*/
+
 # Go workspace file
 go.work
 

@@ -1,0 +1,79 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lister-once
+  labels:
+    app.kubernetes.io/name: lister
+    app.kubernetes.io/component: validation
+    app.kubernetes.io/part-of: mcvue
+spec:
+  # Fail fast: never retry a broken once-run. Scrape errors are logged while the
+  # process exits 0, so scripts/validate.sh also asserts a non-empty scrape.
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lister
+        app.kubernetes.io/component: validation
+        app.kubernetes.io/part-of: mcvue
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: lister
+          image: mcvue/lister
+          imagePullPolicy: IfNotPresent
+          command: ["bun"]
+          args:
+            - run
+            - src/index.ts
+            - --once
+          env:
+            - name: LISTER_CONFIG
+              value: /etc/lister/lister.config.toml
+            - name: LISTER_VERBOSITY
+              value: "3"
+            - name: OTEL_SERVICE_NAME
+              value: lister
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: otel-collector.mcvue-audit.svc:4317
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+            - name: HOME
+              value: /tmp
+            - name: TMPDIR
+              value: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/lister
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: lister-config
+        - name: tmp
+          emptyDir: {}

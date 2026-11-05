@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go (pinger)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l pinger)"
+          if [ -n "${unformatted}" ]; then
+            printf 'Unformatted files:\n%s\n' "${unformatted}"
+            exit 1
+          fi
+      - name: go mod tidy
+        run: go mod tidy -diff
+      - name: golangci-lint
+        run: mise run //pinger:lint
+      - name: go test (race)
+        run: go test -race ./pinger/...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./pinger/...
+
+  lister:
+    name: Lister (Bun)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+      - name: bun install (frozen)
+        working-directory: lister
+        run: bun install --frozen-lockfile
+      - name: typecheck
+        run: mise run //lister:typecheck
+      - name: bun test
+        run: mise run //lister:test
+      - name: biome
+        run: mise x -- biome check lister
+      - name: bun audit
+        working-directory: lister
+        run: bun audit
+
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build pinger image
+        run: docker build -f pinger/Dockerfile -t mcvue/pinger:ci .
+      - name: Build lister image
+        run: docker build -f lister/Dockerfile -t mcvue/lister:ci .
+
+  manifests:
+    name: Manifests and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+        with:
+          install: true
+          cache: true
+      - name: compose config
+        run: docker compose -f test/compose.yml config --quiet
+      - name: kustomize build
+        run: mise x -- kubectl kustomize deploy/k8s > /dev/null
+      - name: shellcheck
+        run: mise x -- shellcheck scripts/*.sh
+      - name: biome
+        run: mise x -- biome check .

@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pinger
+  labels:
+    app.kubernetes.io/name: pinger
+    app.kubernetes.io/part-of: mcvue
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pinger
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pinger
+        app.kubernetes.io/part-of: mcvue
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pinger
+          image: mcvue/pinger
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config=/etc/pinger/pinger.toml
+            - --verbosity=3
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: pinger
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: otel-collector.mcvue-audit.svc:4317
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pinger
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: pinger-config

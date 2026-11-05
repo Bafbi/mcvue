@@ -9,6 +9,11 @@ backoff_max = "2m"
 backoff_multiplier = 1.2
 
 [[servers]]
+name = "local"
+address = "mc"
+port = 25565
+
+[[servers]]
 name = "hyping"
 address = "mc.hyping.fr"
 

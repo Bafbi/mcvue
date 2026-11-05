@@ -38,8 +38,9 @@ services:
       retries: 20
 
   otel-collector:
-    image: otel/opentelemetry-collector:latest
+    image: otel/opentelemetry-collector:0.164.0
     command: ["--config=/etc/otel-collector.yml"]
+    restart: unless-stopped
     volumes:
       - "./otel-collector.yml:/etc/otel-collector.yml:ro"
 
@@ -158,6 +159,7 @@ services:
     build:
       context: ..
       dockerfile: ./pinger/Dockerfile
+    restart: unless-stopped
     depends_on:
       mc:
         condition: service_healthy
@@ -174,6 +176,7 @@ services:
     build:
       context: ..
       dockerfile: ./lister/Dockerfile
+    restart: unless-stopped
     depends_on:
       otel-collector:
         condition: service_started

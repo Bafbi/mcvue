@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pinger-config
+  labels:
+    app.kubernetes.io/name: pinger
+    app.kubernetes.io/part-of: mcvue
+data:
+  pinger.toml: |
+    [service]
+    name = "pinger"
+
+    [defaults]
+    interval = "10s"
+    timeout = "5s"
+    backoff_initial = "20s"
+    backoff_max = "2m"
+    backoff_multiplier = 1.2
+
+    # In-cluster Minecraft server used as the deterministic validation target.
+    [[servers]]
+    name = "survival-local"
+    address = "survival.deepmine-dev-net-demo.svc.cluster.local"
+    port = 25565
+
+    # Public SRV-based target (validates DNS SRV resolution when supported).
+    [[servers]]
+    name = "lorania-srv"
+    address = "play.lorania.fr"

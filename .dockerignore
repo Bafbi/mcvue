@@ -1,6 +1,8 @@
 .git
+.github
 **/.DS_Store
 **/node_modules
+node_modules
 **/bin
 **/.cache
 **/.idea
@@ -13,3 +15,6 @@
 **/.env
 **/signoz
 **/data
+audit-report.html
+deploy
+docs
