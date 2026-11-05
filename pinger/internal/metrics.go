@@ -2,8 +2,7 @@ package pinger
 
 import (
 	"context"
-	"os"
-	"strings"
+	"crypto/tls"
 	"sync"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+	"google.golang.org/grpc/credentials"
 )
 
 type statusSnapshot struct {
@@ -22,7 +22,6 @@ type statusSnapshot struct {
 	PlayersMax      int64
 	VersionName     string
 	VersionProtocol int64
-	Description     string
 	Up              bool
 	ServerName      string
 }
@@ -35,15 +34,15 @@ type pingerTelemetry struct {
 
 func newPingerTelemetry(targets int) (*pingerTelemetry, error) {
 	meter := otel.Meter("pinger")
-	pingsTotal, err := meter.Int64Counter("mc.pinger.pings_total")
+	pingsTotal, err := meter.Int64Counter("pinger_pings_total")
 	if err != nil {
 		return nil, err
 	}
-	uptimeGauge, err := meter.Float64ObservableGauge("mc.pinger.uptime_seconds")
+	uptimeGauge, err := meter.Float64ObservableGauge("pinger_uptime_seconds")
 	if err != nil {
 		return nil, err
 	}
-	activeTargetsGauge, err := meter.Int64ObservableGauge("mc.pinger.active_targets")
+	activeTargetsGauge, err := meter.Int64ObservableGauge("pinger_active_targets")
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +74,7 @@ func (telemetry *pingerTelemetry) recordPing(ctx context.Context, serverName str
 		status = "success"
 	}
 	telemetry.pingsTotal.Add(ctx, 1, metric.WithAttributes(
-		attribute.String("server.name", serverName),
+		attribute.String("server_name", serverName),
 		attribute.String("status", status),
 	))
 }
@@ -108,13 +107,16 @@ func (store *metricsStore) snapshot() map[string]statusSnapshot {
 func setupMetrics(
 	ctx context.Context,
 	serviceName string,
-	endpoint string,
+	otlp otlpConfig,
 ) (*sdkmetric.MeterProvider, error) {
-	exporter, err := otlpmetricgrpc.New(
-		ctx,
-		otlpmetricgrpc.WithEndpoint(endpoint),
-		otlpmetricgrpc.WithInsecure(),
-	)
+	opts := []otlpmetricgrpc.Option{otlpmetricgrpc.WithEndpoint(otlp.endpoint)}
+	if otlp.insecure {
+		opts = append(opts, otlpmetricgrpc.WithInsecure())
+	} else {
+		opts = append(opts, otlpmetricgrpc.WithTLSCredentials(credentials.NewTLS(&tls.Config{})))
+	}
+
+	exporter, err := otlpmetricgrpc.New(ctx, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -136,37 +138,25 @@ func setupMetrics(
 	return meterProvider, nil
 }
 
-func normalizeEndpoint(endpoint string) string {
-	if endpoint == "" {
-		endpoint = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
-	}
-	if endpoint == "" {
-		return "localhost:4317"
-	}
-	endpoint = strings.TrimPrefix(endpoint, "http://")
-	endpoint = strings.TrimPrefix(endpoint, "https://")
-	return endpoint
-}
-
 func registerMetrics(store *metricsStore) error {
 	meter := otel.Meter("pinger")
-	latencyGauge, err := meter.Float64ObservableGauge("mc.ping.latency_ms")
+	latencyGauge, err := meter.Float64ObservableGauge("pinger_ping_latency_ms")
 	if err != nil {
 		return err
 	}
-	playersOnlineGauge, err := meter.Int64ObservableGauge("mc.players.online")
+	playersOnlineGauge, err := meter.Int64ObservableGauge("pinger_players_online")
 	if err != nil {
 		return err
 	}
-	playersMaxGauge, err := meter.Int64ObservableGauge("mc.players.max")
+	playersMaxGauge, err := meter.Int64ObservableGauge("pinger_players_max")
 	if err != nil {
 		return err
 	}
-	versionProtocolGauge, err := meter.Int64ObservableGauge("mc.version.protocol")
+	versionProtocolGauge, err := meter.Int64ObservableGauge("pinger_version_protocol")
 	if err != nil {
 		return err
 	}
-	upGauge, err := meter.Int64ObservableGauge("mc.ping.up")
+	upGauge, err := meter.Int64ObservableGauge("pinger_up")
 	if err != nil {
 		return err
 	}
@@ -174,13 +164,10 @@ func registerMetrics(store *metricsStore) error {
 	_, err = meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
 		for _, status := range store.snapshot() {
 			attrs := []attribute.KeyValue{
-				attribute.String("server.name", status.ServerName),
+				attribute.String("server_name", status.ServerName),
 			}
 			if status.VersionName != "" {
-				attrs = append(attrs, attribute.String("mc.version.name", status.VersionName))
-			}
-			if status.Description != "" {
-				attrs = append(attrs, attribute.String("mc.description", status.Description))
+				attrs = append(attrs, attribute.String("version_name", status.VersionName))
 			}
 			if status.Up {
 				observer.ObserveFloat64(latencyGauge, status.LatencyMs, metric.WithAttributes(attrs...))

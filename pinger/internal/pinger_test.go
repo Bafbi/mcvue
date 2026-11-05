@@ -12,21 +12,60 @@ func TestSplitAddress(t *testing.T) {
 		port        int
 		wantHost    string
 		wantPort    int
+		wantHasPort bool
 		wantErr     bool
 		wantErrText string
 	}{
 		{
-			name:     "host and port",
-			address:  "localhost:25565",
-			wantHost: "localhost",
-			wantPort: 25565,
+			name:        "host and port",
+			address:     "localhost:25565",
+			wantHost:    "localhost",
+			wantPort:    25565,
+			wantHasPort: true,
 		},
 		{
-			name:     "host only",
-			address:  "example.com",
-			port:     25566,
-			wantHost: "example.com",
-			wantPort: 25566,
+			name:        "host only",
+			address:     "example.com",
+			port:        25566,
+			wantHost:    "example.com",
+			wantPort:    25566,
+			wantHasPort: true,
+		},
+		{
+			name:        "host only with default port",
+			address:     "example.com",
+			wantHost:    "example.com",
+			wantPort:    25565,
+			wantHasPort: false,
+		},
+		{
+			name:        "bracketed IPv6 with port",
+			address:     "[::1]:25565",
+			wantHost:    "::1",
+			wantPort:    25565,
+			wantHasPort: true,
+		},
+		{
+			name:        "bracketed IPv6 with custom port",
+			address:     "[2001:db8::1]:25570",
+			wantHost:    "2001:db8::1",
+			wantPort:    25570,
+			wantHasPort: true,
+		},
+		{
+			name:        "bare IPv6 with default port",
+			address:     "::1",
+			wantHost:    "::1",
+			wantPort:    25565,
+			wantHasPort: false,
+		},
+		{
+			name:        "port precedence: explicit port wins over flag",
+			address:     "example.com:25570",
+			port:        9999,
+			wantHost:    "example.com",
+			wantPort:    25570,
+			wantHasPort: true,
 		},
 		{
 			name:        "missing address",
@@ -34,16 +73,21 @@ func TestSplitAddress(t *testing.T) {
 			wantErr:     true,
 			wantErrText: "server address is required",
 		},
+		{
+			name:    "non-numeric port",
+			address: "example.com:abc",
+			wantErr: true,
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			host, port, err := splitAddress(tc.address, tc.port)
+			host, port, hasPort, err := splitAddress(tc.address, tc.port)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error")
 				}
-				if err.Error() != tc.wantErrText {
+				if tc.wantErrText != "" && err.Error() != tc.wantErrText {
 					t.Fatalf("error = %q, want %q", err.Error(), tc.wantErrText)
 				}
 				return
@@ -56,6 +100,9 @@ func TestSplitAddress(t *testing.T) {
 			}
 			if port != tc.wantPort {
 				t.Fatalf("port = %d, want %d", port, tc.wantPort)
+			}
+			if hasPort != tc.wantHasPort {
+				t.Fatalf("hasPort = %v, want %v", hasPort, tc.wantHasPort)
 			}
 		})
 	}

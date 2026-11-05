@@ -5,12 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"math/rand/v2"
 	"net"
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"go.minekube.com/gate/pkg/edition/java/proto/state"
 	javaVersion "go.minekube.com/gate/pkg/edition/java/proto/version"
 	"go.minekube.com/gate/pkg/gate/proto"
+	"go.uber.org/zap"
 )
 
 type ServerConnectionInfo struct {
@@ -43,82 +43,86 @@ type statusPayload struct {
 		Online int `json:"online"`
 		Max    int `json:"max"`
 	} `json:"players"`
-	Description any `json:"description"`
 }
 
 type serverSpec struct {
-	Name   string
-	Host   string
-	Port   int
-	Config ServerConfig
+	Name     string
+	Host     string // original address hostname, used in the handshake
+	Port     int    // original port, used in the handshake
+	DialHost string // resolved host for dialing (after SRV, if any)
+	DialPort int    // resolved port for dialing
+	Config   ServerConfig
 }
 
-func Run(core CoreConfig) {
-	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
-
+// Run starts the pinger using the given runtime configuration and returns an
+// error when the service fails to start or, in --once mode, when any target
+// failed. A nil return means the process is healthy.
+func Run(core CoreConfig) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	log.Println("Loading config from:", core.ConfigPath)
+	// Configure a console logger first so configuration and telemetry errors
+	// are visible even when OTLP logging cannot start.
+	configureLogging(newConsoleLogger(core.Verbosity))
+
 	cfg, err := loadConfig(core.ConfigPath)
 	if err != nil {
-		log.Println("Failed to load config:", err)
-		os.Exit(1)
+		return fmt.Errorf("loading config: %w", err)
 	}
-	log.Println("Config loaded successfully")
 
-	endpoint := normalizeEndpoint(core.OtlpEndpoint)
-	logProvider, logger, err := setupLogging(ctx, cfg.Service.Name, endpoint, core.Verbosity)
+	serviceName := resolveServiceName(cfg.Service.Name)
+	otlp := resolveOTLP(core.OtlpEndpoint)
+
+	logProvider, otelLogger, err := setupLogging(ctx, serviceName, otlp, core.Verbosity)
 	if err != nil {
-		log.Println("OpenTelemetry logging setup failed:", err)
+		zap.L().Error("OpenTelemetry logging setup failed; using console logging only", zap.Error(err))
 	} else {
-		configureLogging(logger)
+		configureLogging(otelLogger)
 		defer func() {
-			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer shutdownCancel()
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
 			if err := logProvider.Shutdown(shutdownCtx); err != nil {
-				log.Println("OpenTelemetry logging shutdown failed:", err)
+				zap.L().Error("OpenTelemetry logging shutdown failed", zap.Error(err))
 			}
 		}()
 	}
 
-	log.Println("Starting pinger service...")
+	zap.L().Info("Starting pinger service", zap.String("service", serviceName))
 
-	servers, err := resolveServers(cfg)
+	servers, err := resolveServers(ctx, cfg, netResolver{})
 	if err != nil {
-		log.Println("Failed to resolve servers:", err)
-		os.Exit(1)
+		return fmt.Errorf("resolving servers: %w", err)
 	}
-	log.Printf("Resolved %d servers\n", len(servers))
+	zap.L().Info("Resolved servers", zap.Int("count", len(servers)))
 
-	meterProvider, err := setupMetrics(ctx, cfg.Service.Name, endpoint)
+	meterProvider, err := setupMetrics(ctx, serviceName, otlp)
 	if err != nil {
-		log.Println("OpenTelemetry setup failed:", err)
-		os.Exit(1)
+		zap.L().Error("OpenTelemetry metrics setup failed; telemetry disabled", zap.Error(err))
+	} else {
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := meterProvider.Shutdown(shutdownCtx); err != nil {
+				zap.L().Error("OpenTelemetry metrics shutdown failed", zap.Error(err))
+			}
+		}()
 	}
-	log.Println("OpenTelemetry setup complete")
-	defer func() {
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer shutdownCancel()
-		if err := meterProvider.Shutdown(shutdownCtx); err != nil {
-			log.Println("OpenTelemetry shutdown failed:", err)
-		}
-	}()
 
 	store := newMetricsStore()
-	telemetry, err := newPingerTelemetry(len(servers))
-	if err != nil {
-		log.Println("OpenTelemetry internal telemetry setup failed:", err)
-		os.Exit(1)
-	}
-	if err := registerMetrics(store); err != nil {
-		log.Println("OpenTelemetry metrics registration failed:", err)
-		os.Exit(1)
+	var telemetry *pingerTelemetry
+	if meterProvider != nil {
+		telemetry, err = newPingerTelemetry(len(servers))
+		if err != nil {
+			zap.L().Error("OpenTelemetry internal telemetry setup failed", zap.Error(err))
+			telemetry = nil
+		}
+		if err := registerMetrics(store); err != nil {
+			zap.L().Error("OpenTelemetry metrics registration failed", zap.Error(err))
+		}
 	}
 
 	if core.Once {
-		runOnce(ctx, servers, store, telemetry)
-		return
+		return runOnce(ctx, servers, store, telemetry)
 	}
 
 	var wg sync.WaitGroup
@@ -132,85 +136,191 @@ func Run(core CoreConfig) {
 
 	<-ctx.Done()
 	wg.Wait()
+	return nil
 }
 
-func resolveServers(cfg Config) ([]serverSpec, error) {
+// resolveServiceName picks the telemetry service name, honoring
+// OTEL_SERVICE_NAME over the configured service.name.
+func resolveServiceName(configName string) string {
+	if name := os.Getenv("OTEL_SERVICE_NAME"); name != "" {
+		return name
+	}
+	if configName != "" {
+		return configName
+	}
+	return "pinger"
+}
+
+func resolveServers(ctx context.Context, cfg Config, resolver srvResolver) ([]serverSpec, error) {
 	if len(cfg.Servers) == 0 {
 		return nil, errors.New("no servers configured")
 	}
 
 	servers := make([]serverSpec, 0, len(cfg.Servers))
 	for _, server := range cfg.Servers {
-		host, port, err := splitAddress(server.Address, server.Port)
+		host, port, hasPort, err := splitAddress(server.Address, server.Port)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("server %q: %w", server.Name, err)
 		}
+
+		dialHost, dialPort := host, port
+		if !hasPort && net.ParseIP(host) == nil {
+			dialHost, dialPort = resolveTarget(ctx, resolver, host)
+			if dialHost != host || dialPort != port {
+				zap.L().Debug("Resolved SRV target",
+					zap.String("server", server.Name),
+					zap.String("original", net.JoinHostPort(host, strconv.Itoa(port))),
+					zap.String("target", net.JoinHostPort(dialHost, strconv.Itoa(dialPort))),
+				)
+			}
+		}
+
 		servers = append(servers, serverSpec{
-			Name:   server.Name,
-			Host:   host,
-			Port:   port,
-			Config: server,
+			Name:     server.Name,
+			Host:     host,
+			Port:     port,
+			DialHost: dialHost,
+			DialPort: dialPort,
+			Config:   server,
 		})
 	}
 	return servers, nil
 }
 
-func splitAddress(address string, port int) (string, int, error) {
+// splitAddress parses a server address into a hostname, port, and whether the
+// address carried an explicit port. A bracketed IPv6 host:port is handled via
+// net.SplitHostPort; a bare IPv6 literal is treated as a hostname.
+func splitAddress(address string, port int) (host string, resolvedPort int, hasPort bool, err error) {
 	if address == "" {
-		return "", 0, errors.New("server address is required")
+		return "", 0, false, errors.New("server address is required")
 	}
-	if strings.Contains(address, ":") {
-		host, portStr, err := net.SplitHostPort(address)
-		if err != nil {
-			return "", 0, err
+	if host, portStr, splitErr := net.SplitHostPort(address); splitErr == nil {
+		parsed, convErr := strconv.Atoi(portStr)
+		if convErr != nil {
+			return "", 0, false, fmt.Errorf("invalid port %q: %w", portStr, convErr)
 		}
-		parsed, err := strconv.Atoi(portStr)
-		if err != nil {
-			return "", 0, err
-		}
-		return host, parsed, nil
+		return host, parsed, true, nil
 	}
 	if port == 0 {
-		port = DefaultServer.Port
+		return address, DefaultServer.Port, false, nil
 	}
-	return address, port, nil
+	return address, port, true, nil
 }
 
-func runOnce(ctx context.Context, servers []serverSpec, store *metricsStore, telemetry *pingerTelemetry) {
+const onceConcurrency = 8
+
+// pingOutcome records the result of a single target ping.
+type pingOutcome struct {
+	name string
+	err  error
+}
+
+func runOnce(ctx context.Context, servers []serverSpec, store *metricsStore, telemetry *pingerTelemetry) error {
+	return runOnceWithPinger(ctx, servers, store, telemetry, pingServer)
+}
+
+// runOnceWithPinger pings every target through pingFn using a bounded worker
+// pool, records the results, and returns an error when any target failed.
+func runOnceWithPinger(ctx context.Context, servers []serverSpec, store *metricsStore, telemetry *pingerTelemetry, pingFn func(context.Context, serverSpec) (pingResult, error)) error {
+	total := len(servers)
+	outcomes := make(chan pingOutcome, total)
+
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, onceConcurrency)
 	for _, server := range servers {
-		status, err := pingServer(ctx, server)
-		if err != nil {
-			log.Printf("Ping failed for %s: %v", server.Name, err)
-			store.update(server.Name, statusSnapshot{
-				Up:         false,
-				ServerName: server.Name,
-			})
-			telemetry.recordPing(ctx, server.Name, false)
-			continue
+		wg.Add(1)
+		go func(target serverSpec) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			status, err := pingFn(ctx, target)
+			recordPingResult(ctx, target.Name, status, err, store, telemetry)
+			outcomes <- pingOutcome{name: target.Name, err: err}
+		}(server)
+	}
+	wg.Wait()
+	close(outcomes)
+
+	results := make([]pingOutcome, 0, total)
+	for outcome := range outcomes {
+		results = append(results, outcome)
+	}
+
+	succeeded, failed := countOutcomes(results)
+	zap.L().Info("Ping run complete",
+		zap.Int("succeeded", succeeded),
+		zap.Int("failed", failed),
+		zap.Int("total", total),
+	)
+
+	if failed > 0 {
+		return fmt.Errorf("%d of %d targets failed", failed, total)
+	}
+	return nil
+}
+
+// countOutcomes tallies successful and failed ping outcomes.
+func countOutcomes(outcomes []pingOutcome) (succeeded, failed int) {
+	for _, outcome := range outcomes {
+		if outcome.err == nil {
+			succeeded++
+		} else {
+			failed++
 		}
-		log.Printf("Ping success for %s: %dms", server.Name, int64(status.LatencyMs))
-		store.update(server.Name, statusSnapshot{
+	}
+	return succeeded, failed
+}
+
+// recordPingResult logs and stores a single ping result for both the one-shot
+// and long-running loop paths. Failures are logged at ERROR level so they are
+// visible at the default verbosity.
+func recordPingResult(ctx context.Context, name string, status pingResult, err error, store *metricsStore, telemetry *pingerTelemetry) {
+	if err != nil {
+		zap.L().Error("Ping failed", zap.String("server", name), zap.Error(err))
+		if store != nil {
+			store.update(name, statusSnapshot{Up: false, ServerName: name})
+		}
+		if telemetry != nil {
+			telemetry.recordPing(ctx, name, false)
+		}
+		return
+	}
+
+	zap.L().Info("Ping success", zap.String("server", name), zap.Int64("latency_ms", int64(status.LatencyMs)))
+	if store != nil {
+		store.update(name, statusSnapshot{
 			LatencyMs:       status.LatencyMs,
 			PlayersOnline:   status.PlayersOnline,
 			PlayersMax:      status.PlayersMax,
 			VersionName:     status.VersionName,
 			VersionProtocol: status.VersionProtocol,
-			Description:     status.Description,
 			Up:              true,
-			ServerName:      server.Name,
+			ServerName:      name,
 		})
-		telemetry.recordPing(ctx, server.Name, true)
+	}
+	if telemetry != nil {
+		telemetry.recordPing(ctx, name, true)
 	}
 }
 
 func runServerLoop(ctx context.Context, server serverSpec, store *metricsStore, telemetry *pingerTelemetry) {
-	fmt.Printf("Starting loop for server: %s (%s:%d)\n", server.Name, server.Host, server.Port)
+	zap.L().Info("Starting loop for server",
+		zap.String("server", server.Name),
+		zap.String("address", net.JoinHostPort(server.DialHost, strconv.Itoa(server.DialPort))),
+	)
+
 	backoff := server.Config.BackoffInitial.Duration()
 	if backoff <= 0 {
 		backoff = server.Config.Interval.Duration()
 	}
 	if backoff <= 0 {
 		backoff = 30 * time.Second
+	}
+
+	// Spread the initial ping so many targets do not stampede at startup.
+	if !sleep(ctx, initialJitter()) {
+		return
 	}
 
 	for {
@@ -221,15 +331,9 @@ func runServerLoop(ctx context.Context, server serverSpec, store *metricsStore, 
 		}
 
 		status, err := pingServer(ctx, server)
-		if err != nil {
-			// Log the error but keep running
-			log.Printf("Ping failed for %s: %v", server.Name, err)
+		recordPingResult(ctx, server.Name, status, err, store, telemetry)
 
-			store.update(server.Name, statusSnapshot{
-				Up:         false,
-				ServerName: server.Name,
-			})
-			telemetry.recordPing(ctx, server.Name, false)
+		if err != nil {
 			backoff = nextBackoff(backoff, server.Config)
 			if !sleep(ctx, backoff) {
 				return
@@ -237,22 +341,6 @@ func runServerLoop(ctx context.Context, server serverSpec, store *metricsStore, 
 			continue
 		}
 
-		// Log success occasionally or at debug level if we had one.
-		// For now, logging every success might be too noisy in production,
-		// but useful for confirmation that it works.
-		log.Printf("Ping success for %s: %dms", server.Name, int64(status.LatencyMs))
-
-		store.update(server.Name, statusSnapshot{
-			LatencyMs:       status.LatencyMs,
-			PlayersOnline:   status.PlayersOnline,
-			PlayersMax:      status.PlayersMax,
-			VersionName:     status.VersionName,
-			VersionProtocol: status.VersionProtocol,
-			Description:     status.Description,
-			Up:              true,
-			ServerName:      server.Name,
-		})
-		telemetry.recordPing(ctx, server.Name, true)
 		backoff = server.Config.Interval.Duration()
 		if !sleep(ctx, backoff) {
 			return
@@ -286,13 +374,20 @@ func sleep(ctx context.Context, duration time.Duration) bool {
 	}
 }
 
+const initialJitterMax = time.Second
+
+// initialJitter returns a short random duration used to stagger the first ping
+// of each long-running loop.
+func initialJitter() time.Duration {
+	return time.Duration(rand.Int64N(int64(initialJitterMax)))
+}
+
 type pingResult struct {
 	LatencyMs       float64
 	PlayersOnline   int64
 	PlayersMax      int64
 	VersionName     string
 	VersionProtocol int64
-	Description     string
 }
 
 func pingServer(ctx context.Context, server serverSpec) (pingResult, error) {
@@ -305,15 +400,21 @@ func pingServer(ctx context.Context, server serverSpec) (pingResult, error) {
 	defer cancel()
 
 	start := time.Now()
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(server.Host, strconv.Itoa(server.Port)), timeout)
+	address := net.JoinHostPort(server.DialHost, strconv.Itoa(server.DialPort))
+	zap.L().Debug("Dialing server", zap.String("server", server.Name), zap.String("address", address))
+	conn, err := net.DialTimeout("tcp", address, timeout)
 	if err != nil {
 		return pingResult{}, err
 	}
 	defer func() { _ = conn.Close() }()
 
-	readTimeout := timeout
-	writeTimeout := timeout
-	mcConn, _ := netmc.NewMinecraftConn(pingCtx, conn, proto.ClientBound, readTimeout, writeTimeout, 0)
+	mcConn, startReadLoop := netmc.NewMinecraftConn(pingCtx, conn, proto.ClientBound, timeout, timeout, 0)
+	if mcConn == nil {
+		return pingResult{}, errors.New("minecraft connection is nil")
+	}
+	// Status pings read the response synchronously via Reader().ReadPacket, so
+	// the asynchronous read loop is intentionally not started.
+	_ = startReadLoop
 	mcConn.SetAutoReading(false)
 
 	handshake := packet.Handshake{
@@ -365,19 +466,5 @@ func pingServer(ctx context.Context, server serverSpec) (pingResult, error) {
 		PlayersMax:      int64(payload.Players.Max),
 		VersionName:     payload.Version.Name,
 		VersionProtocol: int64(payload.Version.Protocol),
-		Description:     normalizeDescription(payload.Description),
 	}, nil
-}
-
-func normalizeDescription(desc any) string {
-	switch value := desc.(type) {
-	case string:
-		return value
-	default:
-		bytes, err := json.Marshal(value)
-		if err != nil {
-			return fmt.Sprintf("%v", value)
-		}
-		return string(bytes)
-	}
 }

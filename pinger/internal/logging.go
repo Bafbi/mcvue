@@ -2,6 +2,7 @@ package pinger
 
 import (
 	"context"
+	"crypto/tls"
 	"os"
 
 	"go.opentelemetry.io/contrib/bridges/otelzap"
@@ -12,19 +13,23 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/grpc/credentials"
 )
 
 func setupLogging(
 	ctx context.Context,
 	serviceName string,
-	endpoint string,
+	otlp otlpConfig,
 	stdoutLevel int,
 ) (*sdklog.LoggerProvider, *zap.Logger, error) {
-	exporter, err := otlploggrpc.New(
-		ctx,
-		otlploggrpc.WithEndpoint(endpoint),
-		otlploggrpc.WithInsecure(),
-	)
+	opts := []otlploggrpc.Option{otlploggrpc.WithEndpoint(otlp.endpoint)}
+	if otlp.insecure {
+		opts = append(opts, otlploggrpc.WithInsecure())
+	} else {
+		opts = append(opts, otlploggrpc.WithTLSCredentials(credentials.NewTLS(&tls.Config{})))
+	}
+
+	exporter, err := otlploggrpc.New(ctx, opts...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -56,16 +61,30 @@ func setupLogging(
 	return provider, logger, nil
 }
 
+// newConsoleLogger builds a console-only zap logger at the given verbosity,
+// used before (and as a fallback when) OTLP logging is unavailable.
+func newConsoleLogger(verbosity int) *zap.Logger {
+	consoleEncoder := zapcore.NewConsoleEncoder(zap.NewDevelopmentEncoderConfig())
+	consoleCore := zapcore.NewCore(
+		consoleEncoder,
+		zapcore.Lock(os.Stdout),
+		resolveConsoleLevel(verbosity),
+	)
+	return zap.New(consoleCore)
+}
+
 func resolveConsoleLevel(level int) zapcore.Level {
 	switch level {
-	case 4:
-		return zapcore.DebugLevel
-	case 3:
-		return zapcore.InfoLevel
-	case 2:
-		return zapcore.WarnLevel
+	case 0:
+		return zapcore.FatalLevel
 	case 1:
 		return zapcore.ErrorLevel
+	case 2:
+		return zapcore.WarnLevel
+	case 3:
+		return zapcore.InfoLevel
+	case 4:
+		return zapcore.DebugLevel
 	default:
 		return zapcore.FatalLevel
 	}

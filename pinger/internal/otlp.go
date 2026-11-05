@@ -1,0 +1,52 @@
+package pinger
+
+import (
+	"os"
+	"strconv"
+	"strings"
+)
+
+// otlpConfig holds the resolved OTLP gRPC exporter destination.
+type otlpConfig struct {
+	// endpoint is the host:port of the OTLP collector (no URL scheme).
+	endpoint string
+	// insecure selects plaintext gRPC. When false, TLS is used.
+	insecure bool
+}
+
+// resolveOTLP determines the OTLP gRPC endpoint and transport security.
+//
+// Only the gRPC OTLP protocol is supported (no HTTP exporter). Endpoint
+// precedence: the flag value (which itself honors PINGER_OTLP_ENDPOINT via
+// Viper) wins over OTEL_EXPORTER_OTLP_ENDPOINT, which wins over the localhost
+// default. TLS is selected when the endpoint uses the https:// scheme or
+// OTEL_EXPORTER_OTLP_INSECURE is "false"; otherwise the insecure default is
+// preserved. OTEL_EXPORTER_OTLP_INSECURE overrides the URL scheme.
+func resolveOTLP(flagEndpoint string) otlpConfig {
+	endpoint := flagEndpoint
+	if endpoint == "" {
+		endpoint = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	}
+
+	insecure := true // current insecure default for gRPC
+	if endpoint == "" {
+		return otlpConfig{endpoint: "localhost:4317", insecure: true}
+	}
+
+	switch {
+	case strings.HasPrefix(endpoint, "https://"):
+		insecure = false
+		endpoint = strings.TrimPrefix(endpoint, "https://")
+	case strings.HasPrefix(endpoint, "http://"):
+		insecure = true
+		endpoint = strings.TrimPrefix(endpoint, "http://")
+	}
+
+	if raw, ok := os.LookupEnv("OTEL_EXPORTER_OTLP_INSECURE"); ok {
+		if parsed, err := strconv.ParseBool(raw); err == nil {
+			insecure = parsed
+		}
+	}
+
+	return otlpConfig{endpoint: endpoint, insecure: insecure}
+}

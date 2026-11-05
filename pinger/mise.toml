@@ -12,8 +12,16 @@ description = "Format pinger go files"
 run = "gofmt -w ."
 
 [tasks."fmt:check"]
-description = "Check pinger formatting (no changes)"
-run = "gofmt -l ."
+description = "Check pinger formatting (fail when files need formatting)"
+run = 'test -z "$(gofmt -l .)"'
+
+[tasks.build]
+description = "Build pinger"
+run = "go build ./..."
+
+[tasks.run]
+description = "Run pinger"
+run = "go run ./cmd"
 
 [tasks.lint]
 description = "Run golangci-lint for pinger"
