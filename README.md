@@ -126,7 +126,12 @@ The hostname suffix is tailnet-specific. See
 ## Service configuration and telemetry
 
 - Pinger config: TOML servers/defaults; `PINGER_CONFIG` selects the file.
+  The `[discovery]` section points at the lister target API
+  (`http://lister:8080/targets`); discovered targets are optional and the
+  static servers remain strict canaries.
 - Lister config: TOML sources/defaults; `LISTER_CONFIG` selects the file.
+  It serves `/healthz`, `/readyz` and `/targets` on `LISTER_HTTP_PORT`
+  (default 8080) and keeps the last successful scrape in memory.
 - Verbosity: repeat `-v` (`-v`, `-vv`, `-vvv`, `-vvvv`) or use the explicit
   numeric `--verbosity 0..4` (0 silent, 1 errors, 2 warnings, 3 info,
   4 debug). `PINGER_VERBOSITY` / `LISTER_VERBOSITY` provide the same levels.

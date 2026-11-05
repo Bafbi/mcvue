@@ -17,6 +17,13 @@ data:
     backoff_max = "2m"
     backoff_multiplier = 1.2
 
+    [discovery]
+    url = "http://lister:8080/targets"
+    interval = "60s"
+    timeout = "10s"
+    bootstrap_timeout = "90s"
+    max_targets = 200
+
     # Public baseline target. The in-cluster deepmine servers are protected by
     # a default-deny NetworkPolicy, so a public server is used for cluster
     # validation; the live-host smoke test covers the real protocol path.

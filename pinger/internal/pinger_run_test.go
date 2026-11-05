@@ -12,6 +12,22 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
+func TestRunOnceOptionalFailureDoesNotFail(t *testing.T) {
+	servers := []serverSpec{
+		{Name: "canary", DialHost: "canary", DialPort: 25565},
+		{Name: "discovered", DialHost: "discovered", DialPort: 25565, Optional: true},
+	}
+	pingFn := func(_ context.Context, server serverSpec) (pingResult, error) {
+		if server.Name == "discovered" {
+			return pingResult{}, errors.New("down")
+		}
+		return pingResult{LatencyMs: 1}, nil
+	}
+	if err := runOnceWithPinger(context.Background(), servers, newMetricsStore(), nil, pingFn); err != nil {
+		t.Fatalf("optional failure should not fail --once: %v", err)
+	}
+}
+
 func TestRunOnceBoundedConcurrency(t *testing.T) {
 	const targets = 24
 	var inFlight int32
@@ -52,8 +68,8 @@ func TestRecordPingResultLevels(t *testing.T) {
 	zap.ReplaceGlobals(zap.New(core))
 	t.Cleanup(func() { zap.ReplaceGlobals(previous) })
 
-	recordPingResult(context.Background(), "bad", pingResult{}, errors.New("boom"), nil, nil)
-	recordPingResult(context.Background(), "good", pingResult{LatencyMs: 12}, nil, nil, nil)
+	recordPingResult(context.Background(), serverSpec{Name: "bad", DialHost: "bad", DialPort: 1}, pingResult{}, errors.New("boom"), nil, nil)
+	recordPingResult(context.Background(), serverSpec{Name: "good", DialHost: "good", DialPort: 25565}, pingResult{LatencyMs: 12}, nil, nil, nil)
 
 	failures := logs.FilterMessage("Ping failed").All()
 	if len(failures) != 1 {

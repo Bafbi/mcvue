@@ -9,7 +9,9 @@ import {
   parseEnvConfig,
 } from "./coreConfig";
 import { initLogger, isOtlpInsecure, normalizeOtlpEndpoint } from "./logger";
+import { startTargetServer } from "./server";
 import { buildSources, runOnce, startService } from "./service";
+import { TargetStore } from "./targets";
 
 const verbosityResult = extractVerbosityFromArgv(process.argv.slice(2));
 
@@ -104,10 +106,18 @@ const runLister = async (coreConfig: CoreConfig): Promise<void> => {
     sources: sources.map((source) => source.id),
   });
 
+  const targetStore = new TargetStore();
+  const onEntries = (
+    sourceId: string,
+    entries: Parameters<TargetStore["update"]>[1],
+  ) => {
+    targetStore.update(sourceId, entries);
+  };
+
   if (coreConfig.once) {
     let allOk = true;
     for (const source of sources) {
-      const ok = await runOnce(logger, source);
+      const ok = await runOnce(logger, source, onEntries);
       if (!ok) {
         allOk = false;
       }
@@ -120,11 +130,24 @@ const runLister = async (coreConfig: CoreConfig): Promise<void> => {
     return;
   }
 
-  const service = startService(logger, sources);
+  const httpPortRaw = process.env.LISTER_HTTP_PORT ?? "8080";
+  const httpPort = Number.parseInt(httpPortRaw, 10);
+  if (!Number.isInteger(httpPort) || httpPort < 1 || httpPort > 65535) {
+    throw new Error(`Invalid LISTER_HTTP_PORT: ${httpPortRaw}`);
+  }
+  const targetServer = startTargetServer({
+    store: targetStore,
+    port: httpPort,
+    hostname: process.env.LISTER_HTTP_HOST ?? "0.0.0.0",
+  });
+  logger.info("Lister target API listening", { port: httpPort });
+
+  const service = startService(logger, sources, onEntries);
 
   const handleSignal = async (signal: string) => {
     logger.info("Lister shutdown requested", { signal });
     service.stop();
+    await targetServer.stop();
     await logger.shutdown();
     process.exit(0);
   };

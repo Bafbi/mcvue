@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -24,11 +25,13 @@ type statusSnapshot struct {
 	VersionProtocol int64
 	Up              bool
 	ServerName      string
+	ServerAddress   string
 }
 
 type pingerTelemetry struct {
 	startTime  time.Time
 	targets    int64
+	discovered int64
 	pingsTotal metric.Int64Counter
 }
 
@@ -46,6 +49,10 @@ func newPingerTelemetry(targets int) (*pingerTelemetry, error) {
 	if err != nil {
 		return nil, err
 	}
+	discoveredTargetsGauge, err := meter.Int64ObservableGauge("pinger_discovered_targets")
+	if err != nil {
+		return nil, err
+	}
 
 	telemetry := &pingerTelemetry{
 		startTime:  time.Now(),
@@ -55,9 +62,10 @@ func newPingerTelemetry(targets int) (*pingerTelemetry, error) {
 
 	_, err = meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
 		observer.ObserveFloat64(uptimeGauge, time.Since(telemetry.startTime).Seconds())
-		observer.ObserveInt64(activeTargetsGauge, telemetry.targets)
+		observer.ObserveInt64(activeTargetsGauge, atomic.LoadInt64(&telemetry.targets))
+		observer.ObserveInt64(discoveredTargetsGauge, atomic.LoadInt64(&telemetry.discovered))
 		return nil
-	}, uptimeGauge, activeTargetsGauge)
+	}, uptimeGauge, activeTargetsGauge, discoveredTargetsGauge)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +73,15 @@ func newPingerTelemetry(targets int) (*pingerTelemetry, error) {
 	return telemetry, nil
 }
 
-func (telemetry *pingerTelemetry) recordPing(ctx context.Context, serverName string, success bool) {
+func (telemetry *pingerTelemetry) setTargets(total, discovered int) {
+	if telemetry == nil {
+		return
+	}
+	atomic.StoreInt64(&telemetry.targets, int64(total))
+	atomic.StoreInt64(&telemetry.discovered, int64(discovered))
+}
+
+func (telemetry *pingerTelemetry) recordPing(ctx context.Context, serverName, serverAddress string, success bool) {
 	if telemetry == nil {
 		return
 	}
@@ -75,6 +91,7 @@ func (telemetry *pingerTelemetry) recordPing(ctx context.Context, serverName str
 	}
 	telemetry.pingsTotal.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("server_name", serverName),
+		attribute.String("server_address", serverAddress),
 		attribute.String("status", status),
 	))
 }
@@ -92,6 +109,12 @@ func (store *metricsStore) update(key string, snapshot statusSnapshot) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.statuses[key] = snapshot
+}
+
+func (store *metricsStore) remove(key string) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	delete(store.statuses, key)
 }
 
 func (store *metricsStore) snapshot() map[string]statusSnapshot {
@@ -168,6 +191,7 @@ func registerMetrics(store *metricsStore) error {
 			// up/down series on every server upgrade.
 			attrs := []attribute.KeyValue{
 				attribute.String("server_name", status.ServerName),
+				attribute.String("server_address", status.ServerAddress),
 			}
 			latency, playersOnline, playersMax, versionProtocol := 0.0, int64(0), int64(0), int64(0)
 			upValue := int64(0)

@@ -198,6 +198,7 @@ export const buildSources = (
 export const runOnce = async (
   service: ServiceLogger,
   source: SourceRuntimeConfig,
+  onEntries?: (sourceId: string, entries: ServerEntry[]) => void,
 ): Promise<boolean> => {
   const started = Date.now();
   const metrics = resolveMetrics();
@@ -209,6 +210,7 @@ export const runOnce = async (
       logError(service, source.id, new Error("scraper returned 0 entries"));
       return false;
     }
+    onEntries?.(source.id, result.entries);
     for (const entry of result.entries) {
       logEntry(service, source.id, entry);
     }
@@ -234,6 +236,7 @@ export const runOnce = async (
 export const startService = (
   service: ServiceLogger,
   sources: SourceRuntimeConfig[],
+  onEntries?: (sourceId: string, entries: ServerEntry[]) => void,
 ): { stop: () => void } => {
   const timers: NodeJS.Timeout[] = [];
   const inFlight = new Map<string, boolean>();
@@ -252,7 +255,7 @@ export const startService = (
         intervalMs: source.intervalMs,
       });
       try {
-        await runOnce(service, source);
+        await runOnce(service, source, onEntries);
       } finally {
         inFlight.set(source.id, false);
       }

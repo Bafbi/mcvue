@@ -163,6 +163,8 @@ services:
     depends_on:
       mc:
         condition: service_healthy
+      lister:
+        condition: service_healthy
       otel-collector:
         condition: service_started
     environment:
@@ -181,12 +183,26 @@ services:
     depends_on:
       otel-collector:
         condition: service_started
+    expose:
+      - "8080"
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: "otel-collector:4317"
       OTEL_EXPORTER_OTLP_INSECURE: "true"
       OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
       LISTER_CONFIG: "/app/lister.config.toml"
       LISTER_VERBOSITY: "3"
+      LISTER_HTTP_PORT: "8080"
+      LISTER_HTTP_HOST: "0.0.0.0"
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "fetch('http://127.0.0.1:8080/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
     volumes:
       - "./configs/lister.toml:/app/lister.config.toml:ro"
 

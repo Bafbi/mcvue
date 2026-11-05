@@ -62,3 +62,36 @@ func TestDurationUnmarshalText(t *testing.T) {
 		t.Fatalf("duration = %s, want 250ms", time.Duration(duration))
 	}
 }
+
+func TestLoadConfigDiscoveryDefaultsAndEnv(t *testing.T) {
+	content := []byte(`
+[service]
+name = "pinger"
+
+[discovery]
+url = "http://lister:8080/targets"
+`)
+	path := filepath.Join(t.TempDir(), "pinger.toml")
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatalf("write temp config: %v", err)
+	}
+
+	t.Setenv("PINGER_DISCOVERY_INTERVAL", "45s")
+	t.Setenv("PINGER_ALLOW_PRIVATE_TARGETS", "true")
+	cfg, err := loadConfig(path)
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if cfg.Discovery.URL != "http://lister:8080/targets" {
+		t.Fatalf("discovery URL = %q", cfg.Discovery.URL)
+	}
+	if cfg.Discovery.Interval.Duration() != 45*time.Second {
+		t.Fatalf("discovery interval = %s, want 45s", cfg.Discovery.Interval.Duration())
+	}
+	if !cfg.Discovery.AllowPrivate {
+		t.Fatal("discovery allow_private = false, want true")
+	}
+	if cfg.Discovery.MaxTargets != 200 {
+		t.Fatalf("max targets = %d, want 200", cfg.Discovery.MaxTargets)
+	}
+}

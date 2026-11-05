@@ -15,6 +15,7 @@ resources:
   - deployments/lister.yaml
   - services/otel-collector.yaml
   - services/openobserve.yaml
+  - services/lister.yaml
   - ingress.yaml
   - ingress-openobserve.yaml
   - jobs

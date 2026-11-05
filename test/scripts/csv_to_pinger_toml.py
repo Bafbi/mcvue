@@ -76,5 +76,5 @@ def convert_csv_to_toml(csv_path, toml_path):
 
 if __name__ == "__main__":
     CSV_FILE = 'test/table-panel.csv'
-    TOML_FILE = 'test/configs/pinger.toml'
+    TOML_FILE = 'test/configs/pinger-static.toml'
     convert_csv_to_toml(CSV_FILE, TOML_FILE)

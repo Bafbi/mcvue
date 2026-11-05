@@ -12,6 +12,7 @@
 #   JOB_TIMEOUT                Once-job timeout in seconds (default 300).
 #   OTLP_TIMEOUT               Seconds to wait for collector data (default 60).
 #   REQUIRE_OTLP               Set to 0 to skip the collector assertion.
+#   REQUIRE_DISCOVERY          Set to 0 to skip the lister-driven target assertions.
 #   REQUIRE_OPENOBSERVE        Set to 0 to skip the OpenObserve assertions.
 #   REQUIRE_OPENOBSERVE_METRICS Set to 1 to require metric streams (default 0).
 #   OPENOBSERVE_TIMEOUT        Seconds to wait for OpenObserve data (default 60).
@@ -27,6 +28,7 @@ NAMESPACE="${NAMESPACE:-mcvue-audit}"
 JOB_TIMEOUT="${JOB_TIMEOUT:-300}"
 OTLP_TIMEOUT="${OTLP_TIMEOUT:-60}"
 REQUIRE_OTLP="${REQUIRE_OTLP:-1}"
+REQUIRE_DISCOVERY="${REQUIRE_DISCOVERY:-1}"
 REQUIRE_OPENOBSERVE="${REQUIRE_OPENOBSERVE:-1}"
 REQUIRE_OPENOBSERVE_METRICS="${REQUIRE_OPENOBSERVE_METRICS:-0}"
 OPENOBSERVE_TIMEOUT="${OPENOBSERVE_TIMEOUT:-60}"
@@ -54,12 +56,20 @@ TAG="${IMAGE_TAG}"
 JOBS_OVERLAY_DIR="$(make_jobs_overlay "${TAG}")"
 OPENOBSERVE_PF_PID=""
 OPENOBSERVE_PF_LOG=""
+LISTER_PF_PID=""
+LISTER_PF_LOG=""
 cleanup() {
   if [[ -n "${OPENOBSERVE_PF_PID}" ]]; then
     kill "${OPENOBSERVE_PF_PID}" >/dev/null 2>&1 || true
   fi
   if [[ -n "${OPENOBSERVE_PF_LOG}" ]]; then
     rm -f "${OPENOBSERVE_PF_LOG}"
+  fi
+  if [[ -n "${LISTER_PF_PID}" ]]; then
+    kill "${LISTER_PF_PID}" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${LISTER_PF_LOG}" ]]; then
+    rm -f "${LISTER_PF_LOG}"
   fi
   rm -rf "${JOBS_OVERLAY_DIR}"
 }
@@ -159,6 +169,59 @@ fi
 
 if ((FAILURES > 0)); then
   exit 1
+fi
+
+if [[ "${REQUIRE_DISCOVERY}" == "1" ]]; then
+  log "Checking lister target API and pinger discovery"
+  if ! "${KUBECTL_BIN}" -n "${NAMESPACE}" get service lister >/dev/null 2>&1; then
+    fail "service/lister is missing"
+  else
+    LISTER_PF_LOG="$(mktemp)"
+    "${KUBECTL_BIN}" -n "${NAMESPACE}" port-forward svc/lister :8080 \
+      >"${LISTER_PF_LOG}" 2>&1 &
+    LISTER_PF_PID=$!
+
+    LISTER_PORT=""
+    for _ in $(seq 1 30); do
+      LISTER_PORT="$(grep -oE '127\.0\.0\.1:[0-9]+' "${LISTER_PF_LOG}" | head -n 1 | cut -d: -f2 || true)"
+      [[ -n "${LISTER_PORT}" ]] && break
+      sleep 1
+    done
+
+    if [[ -z "${LISTER_PORT}" ]]; then
+      fail "could not establish a port-forward to service/lister"
+    else
+      LISTER_BASE="http://127.0.0.1:${LISTER_PORT}"
+      TARGETS_JSON=""
+      TARGETS_DEADLINE=$((SECONDS + OPENOBSERVE_TIMEOUT))
+      while ((SECONDS < TARGETS_DEADLINE)); do
+        TARGETS_JSON="$(curl -fsS --max-time 5 "${LISTER_BASE}/targets" 2>/dev/null || true)"
+        if [[ -n "${TARGETS_JSON}" ]]; then break; fi
+        sleep 2
+      done
+      TARGET_COUNT="$(grep -o '"address"' <<<"${TARGETS_JSON}" | wc -l | tr -d ' ')"
+      if [[ -z "${TARGETS_JSON}" || "${TARGET_COUNT}" -le 0 ]]; then
+        fail "lister /targets returned no targets"
+      else
+        log "Lister exposed ${TARGET_COUNT} discovered targets"
+      fi
+    fi
+  fi
+
+  if ! grep -Fq "Discovery loaded" <<<"${PINGER_LOGS}"; then
+    fail "pinger did not load a discovery snapshot"
+  elif ! grep -Eq '"discovered":[[:space:]]*[1-9][0-9]*' <<<"${PINGER_LOGS}"; then
+    fail "pinger discovery snapshot contained no targets"
+  fi
+
+  ATTEMPTS="$(grep -oE '"server": "[^"]+"' <<<"${PINGER_LOGS}" | sort -u | wc -l | tr -d ' ')"
+  if ((ATTEMPTS <= 2)); then
+    fail "pinger did not attempt a discovered target (unique servers=${ATTEMPTS})"
+  else
+    log "Pinger attempted ${ATTEMPTS} unique servers (2 static canaries + discovered)"
+  fi
+else
+  log "REQUIRE_DISCOVERY=0: skipping discovery assertions"
 fi
 
 if [[ "${REQUIRE_OTLP}" == "1" ]]; then

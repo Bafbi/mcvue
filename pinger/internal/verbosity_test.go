@@ -25,22 +25,25 @@ func TestCountOutcomes(t *testing.T) {
 		{name: "a", err: nil},
 		{name: "b", err: errors.New("down")},
 		{name: "c", err: nil},
-		{name: "d", err: errors.New("timeout")},
+		{name: "d", err: errors.New("timeout"), optional: true},
 	}
 
-	succeeded, failed := countOutcomes(outcomes)
+	succeeded, failed, optionalFailed := countOutcomes(outcomes)
 	if succeeded != 2 {
 		t.Fatalf("succeeded = %d, want 2", succeeded)
 	}
-	if failed != 2 {
-		t.Fatalf("failed = %d, want 2", failed)
+	if failed != 1 {
+		t.Fatalf("failed = %d, want 1", failed)
+	}
+	if optionalFailed != 1 {
+		t.Fatalf("optionalFailed = %d, want 1", optionalFailed)
 	}
 }
 
 func TestCountOutcomesEmpty(t *testing.T) {
-	succeeded, failed := countOutcomes(nil)
-	if succeeded != 0 || failed != 0 {
-		t.Fatalf("countOutcomes(nil) = (%d, %d), want (0, 0)", succeeded, failed)
+	succeeded, failed, optionalFailed := countOutcomes(nil)
+	if succeeded != 0 || failed != 0 || optionalFailed != 0 {
+		t.Fatalf("countOutcomes(nil) = (%d, %d, %d), want (0, 0, 0)", succeeded, failed, optionalFailed)
 	}
 }
 
@@ -85,7 +88,7 @@ func TestRunOnceExitStatus(t *testing.T) {
 		store := newMetricsStore()
 		_ = runOnceWithPinger(ctx, servers, store, nil, oneFailure)
 
-		snap := store.snapshot()["bad"]
+		snap := store.snapshot()[serverKey(servers[0])]
 		if snap.Up {
 			t.Fatalf("store snapshot Up = true, want false")
 		}

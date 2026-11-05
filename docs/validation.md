@@ -26,7 +26,7 @@ mise x -- kubectl apply --dry-run=client -f /tmp/mcvue.yaml
 ```
 
 Expected: every command exits 0 and the dry run reports the namespace, four
-configmaps, three services, three deployments, one StatefulSet, two ingresses
+configmaps, four services, three deployments, one StatefulSet, two ingresses
 and two jobs as `created (dry run)`. The `openobserve-auth` Secret is created by
 `deploy.sh`, not by `kubectl apply -k`, because it must never be committed.
 
@@ -103,18 +103,22 @@ applies **only** the once-jobs overlay. It:
    `mc.lorania.fr:22054`; any target failure makes the once-job exit non-zero;
 4. asserts the lister log contains `Scrape completed` and an `"entries":N` value
    greater than zero;
-5. polls the collector logs (up to `OTLP_TIMEOUT`, default 60s) until the
+5. port-forwards `service/lister` and requires `/targets` to return a non-empty
+   target set; then requires the pinger log to contain `Discovery loaded` with
+   `discovered > 0` and at least one ping attempt for a non-canary target. Set
+   `REQUIRE_DISCOVERY=0` to skip;
+6. polls the collector logs (up to `OTLP_TIMEOUT`, default 60s) until the
    debug exporter shows `service.name ... pinger-once` **and**
    `service.name ... lister-once`. Using the job-specific service names proves
    the once-jobs exported telemetry, not just the long-running Deployments.
    Set `REQUIRE_OTLP=0` to skip this assertion;
-6. port-forwards `service/openobserve` on a free local port, waits for
+7. port-forwards `service/openobserve` on a free local port, waits for
    `/healthz`, confirms the `mcvue` log stream, runs a `_search` constrained to
    this run's `JOB_START` with `service_name IN ('pinger-once','lister-once')`,
    and (best-effort) checks for `pinger_*` / `lister_*` metric streams. Set
    `REQUIRE_OPENOBSERVE=0` to skip; set `REQUIRE_OPENOBSERVE_METRICS=1` to make
    metric streams mandatory;
-7. with `VALIDATE_TAILNET=1`, resolves both Tailscale Ingresses and curls their
+8. with `VALIDATE_TAILNET=1`, resolves both Tailscale Ingresses and curls their
    `/healthz` endpoints from this host, with retries for certificate issuance.
 
 Expected tail:
