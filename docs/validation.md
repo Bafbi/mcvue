@@ -25,8 +25,10 @@ mise x -- kubectl kustomize deploy/k8s > /tmp/mcvue.yaml
 mise x -- kubectl apply --dry-run=client -f /tmp/mcvue.yaml
 ```
 
-Expected: every command exits 0 and the dry run reports the namespace, three
-configmaps, one service, three deployments and two jobs as `created (dry run)`.
+Expected: every command exits 0 and the dry run reports the namespace, four
+configmaps, three services, three deployments, one StatefulSet, two ingresses
+and two jobs as `created (dry run)`. The `openobserve-auth` Secret is created by
+`deploy.sh`, not by `kubectl apply -k`, because it must never be committed.
 
 ## 1. Build and push images
 
@@ -55,19 +57,27 @@ mise run cluster:deploy
 SKIP_BUILD=1 IMAGE_TAG=<tag> mise run cluster:deploy
 ```
 
-`deploy.sh` creates `mcvue-audit`, deletes stale once-jobs, renders a temporary
-kustomize overlay that rewrites `mcvue/{pinger,lister}` to
+`deploy.sh` creates `mcvue-audit`, creates the `openobserve-auth` Secret if it
+does not exist, deletes stale once-jobs, renders a temporary kustomize overlay
+that rewrites `mcvue/{pinger,lister}` to
 `registry.internal/mcvue/{pinger,lister}:<tag>`, applies it, and waits for the
-collector, pinger and lister Deployments. Each once-job has an init container
-that waits for the collector, so a Job never races collector startup. Expected:
+OpenObserve StatefulSet, collector, pinger and lister Deployments. Each once-job
+has an init container that waits for the collector, so a Job never races
+collector startup. Expected:
 
 ```
+statefulset.apps/openobserve condition met
 deployment "otel-collector" successfully rolled out
 deployment "pinger" successfully rolled out
 deployment "lister" successfully rolled out
 job/pinger-once condition met
 job/lister-once condition met
 ```
+
+If `openobserve-auth` is missing while `data-openobserve-0` exists, deploy stops:
+OpenObserve stores its root password on the PVC, so restoring the Secret is the
+safe path. `OPENOBSERVE_ALLOW_RESET=1` deletes the PVC and all telemetry to reset
+the root account.
 
 The final status block lists the deployments, service, jobs and pods.
 
@@ -98,8 +108,14 @@ applies **only** the once-jobs overlay. It:
    `service.name ... lister-once`. Using the job-specific service names proves
    the once-jobs exported telemetry, not just the long-running Deployments.
    Set `REQUIRE_OTLP=0` to skip this assertion;
-6. with `VALIDATE_TAILNET=1`, resolves the `otel-collector` Ingress through the
-   Tailscale operator and curls `https://<hostname>/` from this host.
+6. port-forwards `service/openobserve` on a free local port, waits for
+   `/healthz`, confirms the `mcvue` log stream, runs a `_search` constrained to
+   this run's `JOB_START` with `service_name IN ('pinger-once','lister-once')`,
+   and (best-effort) checks for `pinger_*` / `lister_*` metric streams. Set
+   `REQUIRE_OPENOBSERVE=0` to skip; set `REQUIRE_OPENOBSERVE_METRICS=1` to make
+   metric streams mandatory;
+7. with `VALIDATE_TAILNET=1`, resolves both Tailscale Ingresses and curls their
+   `/healthz` endpoints from this host, with retries for certificate issuance.
 
 Expected tail:
 
@@ -126,9 +142,18 @@ kubectl -n mcvue-audit get ingress otel-collector
 # NAME             CLASS       HOSTS        ADDRESS                        PORTS
 # otel-collector   tailscale   mcvue-otel   mcvue-otel.tail41e568.ts.net   80, 443
 
-curl -fsS https://mcvue-otel.tail41e568.ts.net/
+curl -fsS https://mcvue-otel.tail41e568.ts.net/healthz
 # {"status":"Server available", ...}
+curl -fsS https://mcvue-observe.tail41e568.ts.net/healthz
+# {"status":"ok"}
+open https://mcvue-observe.tail41e568.ts.net/web/
 ```
+
+`openobserve-auth` is created by `deploy.sh` and is not part of the kustomize
+render. OpenObserve retains 7 days of telemetry on the `data-openobserve-0`
+PVC. **`mise run cluster:down` deletes the namespace, the PVC, and all ingested
+telemetry.** Root credentials are only consumed on first boot; rotating them
+requires the OpenObserve API or `OPENOBSERVE_ALLOW_RESET=1` (destructive).
 
 Certificate issuance is asynchronous; the first request can return a TLS
 handshake failure for a minute or two while the operator obtains the

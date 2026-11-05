@@ -76,30 +76,49 @@ mise run cluster:down
 
 Environment knobs:
 
-| Variable             | Default                                        | Purpose                             |
-| -------------------- | ---------------------------------------------- | ----------------------------------- |
-| `IMAGE_TAG`          | short git SHA, `-dirty` when the tree is dirty | Image tag for build/deploy/validate |
-| `BUILDKIT_MODE`      | `exec` (or `tcp` when `BUILDKIT_ADDR` is set)  | BuildKit transport                  |
-| `BUILDKIT_ADDR`      | empty                                          | TCP BuildKit endpoint               |
-| `BUILDKIT_NAMESPACE` | `deepmine-build`                               | Namespace containing buildkitd      |
-| `BUILDKIT_POD`       | auto-detected                                  | buildkitd pod (exec mode)           |
-| `PLATFORMS`          | `linux/amd64`                                  | Build platforms                     |
-| `REGISTRY`           | `zot.deepmine-core.svc:5000`                   | Push registry                       |
-| `REGISTRY_INTERNAL`  | `registry.internal`                            | Pull registry in kustomize overlay  |
-| `SKIP_BUILD`         | `0`                                            | `1` reuses already-pushed images    |
-| `NAMESPACE`          | `mcvue-audit`                                  | Target namespace                    |
-| `KUBECTL`            | `kubectl` from PATH/mise                       | kubectl override                    |
+| Variable                  | Default                                        | Purpose                                           |
+| ------------------------- | ---------------------------------------------- | ------------------------------------------------- |
+| `IMAGE_TAG`               | short git SHA, `-dirty` when the tree is dirty | Image tag for build/deploy/validate               |
+| `BUILDKIT_MODE`           | `exec` (or `tcp` when `BUILDKIT_ADDR` is set)  | BuildKit transport                                |
+| `BUILDKIT_ADDR`           | empty                                          | TCP BuildKit endpoint                             |
+| `BUILDKIT_NAMESPACE`      | `deepmine-build`                               | Namespace containing buildkitd                    |
+| `BUILDKIT_POD`            | auto-detected                                  | buildkitd pod (exec mode)                         |
+| `PLATFORMS`               | `linux/amd64`                                  | Build platforms                                   |
+| `REGISTRY`                | `zot.deepmine-core.svc:5000`                   | Push registry                                     |
+| `REGISTRY_INTERNAL`       | `registry.internal`                            | Pull registry in kustomize overlay                |
+| `OPENOBSERVE_EMAIL`       | `admin@mcvue.local`                            | First-install OpenObserve root email              |
+| `OPENOBSERVE_PASSWORD`    | generated strong value                         | First-install root password                       |
+| `OPENOBSERVE_ALLOW_RESET` | `0`                                            | `1` recreates the OpenObserve PVC (data loss)     |
+| `VALIDATE_TAILNET`        | `0`                                            | `1` curls both Tailscale ingress health endpoints |
+| `REQUIRE_OPENOBSERVE`     | `1`                                            | `0` skips OpenObserve validation                  |
+| `SKIP_BUILD`              | `0`                                            | `1` reuses already-pushed images                  |
+| `NAMESPACE`               | `mcvue-audit`                                  | Target namespace                                  |
+| `KUBECTL`                 | `kubectl` from PATH/mise                       | kubectl override                                  |
 
 Images are pushed to `zot.deepmine-core.svc:5000/mcvue/<name>:<tag>` and pulled
 by the cluster as `registry.internal/mcvue/<name>:<tag>`.
 
-The `otel-collector` Service is also exposed to the tailnet through the
-Tailscale operator Ingress (`ingressClassName: tailscale`, no Funnel):
+The stack includes a namespace-local **OpenObserve** backend. The collector
+exports logs and metrics to it over OTLP HTTP, and its UI/API is exposed to the
+tailnet through the Tailscale operator:
 
 ```sh
-kubectl -n mcvue-audit get ingress otel-collector
-curl -fsS https://mcvue-otel.tail41e568.ts.net/
+kubectl -n mcvue-audit get ingress
+# otel-collector  mcvue-otel.tail41e568.ts.net     -> collector health
+# openobserve     mcvue-observe.tail41e568.ts.net  -> OpenObserve UI/API
+
+curl -fsS https://mcvue-observe.tail41e568.ts.net/healthz
+open https://mcvue-observe.tail41e568.ts.net/web/
 ```
+
+OpenObserve keeps 7 days of telemetry on a 10Gi Longhorn PVC. Telemetry is
+ephemeral: `mise run cluster:down` deletes the namespace, the PVC and all
+ingested data. Root credentials are generated by `scripts/deploy.sh` and stored
+only in the cluster Secret `openobserve-auth`; they are never committed.
+Changing or deleting that Secret does not change OpenObserve's stored root
+password. Rotation requires using OpenObserve's API or setting
+`OPENOBSERVE_ALLOW_RESET=1` with `cluster:deploy` (which deletes the PVC and
+loses telemetry).
 
 The hostname suffix is tailnet-specific. See
 [`docs/validation.md`](docs/validation.md) for the expected output of every step.

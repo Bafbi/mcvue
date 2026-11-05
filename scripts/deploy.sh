@@ -11,7 +11,9 @@
 #   OPENOBSERVE_TIMEOUT  OpenObserve StatefulSet timeout (default 300s).
 #   JOB_TIMEOUT   Once-job timeout in seconds (default 300).
 #   OPENOBSERVE_EMAIL / OPENOBSERVE_PASSWORD  First-install root credentials
-#                   (defaults: admin@mcvue.local and a random 24-byte hex value).
+#                   (defaults: admin@mcvue.local and a generated strong value).
+#   OPENOBSERVE_ALLOW_RESET  Set to 1 to delete the OpenObserve PVC when the
+#                   auth Secret is missing (destroys telemetry, resets root auth).
 #   KUBECTL       kubectl executable override.
 set -euo pipefail
 
@@ -41,6 +43,7 @@ else
   IMAGE_TAG="${TAG}" "${SCRIPT_DIR}/build-images.sh"
 fi
 
+SECRET_CREATED=0
 ensure_openobserve_secret() {
   local email pass basic
 
@@ -52,10 +55,19 @@ ensure_openobserve_secret() {
     [[ -n "${email}" && -n "${pass}" ]] || die "openobserve-auth exists but lacks root credentials"
     log "Using existing openobserve-auth secret"
   else
+    if "${KUBECTL_BIN}" -n "${NAMESPACE}" get pvc data-openobserve-0 >/dev/null 2>&1; then
+      if [[ "${OPENOBSERVE_ALLOW_RESET:-0}" != "1" ]]; then
+        die "openobserve-auth is missing but data-openobserve-0 exists. OpenObserve stores its root password on the PVC; restore the Secret or set OPENOBSERVE_ALLOW_RESET=1 to delete the PVC (destroys telemetry)."
+      fi
+      log "OPENOBSERVE_ALLOW_RESET=1: deleting OpenObserve state"
+      "${KUBECTL_BIN}" -n "${NAMESPACE}" delete statefulset openobserve --ignore-not-found
+      "${KUBECTL_BIN}" -n "${NAMESPACE}" delete pvc data-openobserve-0 --ignore-not-found
+    fi
     email="${OPENOBSERVE_EMAIL:-admin@mcvue.local}"
     # OpenObserve requires upper/lower/digit/special on first boot.
     pass="${OPENOBSERVE_PASSWORD:-Mcv-$(openssl rand -hex 16)-9!}"
     log "Creating openobserve-auth secret"
+    SECRET_CREATED=1
   fi
 
   basic="$(printf '%s:%s' "${email}" "${pass}" | base64 | tr -d '\n')"
@@ -73,6 +85,12 @@ trap 'rm -rf "${OVERLAY_DIR}"' EXIT
 ensure_openobserve_secret
 "${KUBECTL_BIN}" -n "${NAMESPACE}" delete job pinger-once lister-once --ignore-not-found
 "${KUBECTL_BIN}" apply -k "${OVERLAY_DIR}"
+
+# If the Secret was just (re)created, make sure an already-running collector
+# picks up the new OPENOBSERVE_BASIC_AUTH value.
+if [[ "${SECRET_CREATED}" == "1" ]] && "${KUBECTL_BIN}" -n "${NAMESPACE}" get deployment otel-collector >/dev/null 2>&1; then
+  "${KUBECTL_BIN}" -n "${NAMESPACE}" rollout restart deployment/otel-collector
+fi
 
 log "Waiting for statefulset/openobserve"
 "${KUBECTL_BIN}" -n "${NAMESPACE}" rollout status statefulset/openobserve \

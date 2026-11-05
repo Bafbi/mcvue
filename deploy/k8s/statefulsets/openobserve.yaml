@@ -80,8 +80,8 @@ spec:
               memory: 2Gi
           securityContext:
             allowPrivilegeEscalation: false
-            # OpenObserve writes WAL/parquet/cache outside /data during startup;
-            # rootfs stays writable and is protected by the container boundary.
+            # OpenObserve writes its WAL/parquet/cache under ZO_DATA_DIR=/data;
+            # /tmp is a separate emptyDir. readOnlyRootFilesystem is left false until the image is verified.
             readOnlyRootFilesystem: false
             capabilities:
               drop: ["ALL"]
