@@ -25,6 +25,7 @@ depends = [
   "//lister:check",
   "fmt:check",
   "biome:check",
+  "dashboard:check",
   "compose:config"
 ]
 
@@ -62,6 +63,10 @@ depends = [
 [tasks."biome:check"]
 description = "Check Markdown, JSON and YAML formatting/lint with Biome"
 run = "biome check ."
+
+[tasks."dashboard:check"]
+description = "Validate the declarative OpenObserve dashboard JSON and import script"
+run = "scripts/check-dashboard.sh"
 
 [tasks."compose:config"]
 description = "Validate the local compose stack (SKIP_COMPOSE=1 on hosts without Docker)"

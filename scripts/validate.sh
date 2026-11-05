@@ -15,6 +15,7 @@
 #   REQUIRE_DISCOVERY          Set to 0 to skip the lister-driven target assertions.
 #   REQUIRE_OPENOBSERVE        Set to 0 to skip the OpenObserve assertions.
 #   REQUIRE_OPENOBSERVE_METRICS Set to 1 to require metric streams (default 0).
+#   REQUIRE_DASHBOARD           Set to 0 to skip the dashboard-by-title assertion.
 #   OPENOBSERVE_TIMEOUT        Seconds to wait for OpenObserve data (default 60).
 #   VALIDATE_TAILNET           Set to 1 to curl the Tailscale ingresses from this host.
 #   KUBECTL                    kubectl executable override.
@@ -31,6 +32,7 @@ REQUIRE_OTLP="${REQUIRE_OTLP:-1}"
 REQUIRE_DISCOVERY="${REQUIRE_DISCOVERY:-1}"
 REQUIRE_OPENOBSERVE="${REQUIRE_OPENOBSERVE:-1}"
 REQUIRE_OPENOBSERVE_METRICS="${REQUIRE_OPENOBSERVE_METRICS:-0}"
+REQUIRE_DASHBOARD="${REQUIRE_DASHBOARD:-1}"
 OPENOBSERVE_TIMEOUT="${OPENOBSERVE_TIMEOUT:-60}"
 KUBECTL_BIN="$(resolve_kubectl)"
 
@@ -350,6 +352,18 @@ EOF
           fail "OpenObserve has no pinger/lister metric streams"
         else
           log "WARN: no pinger/lister metric stream detected yet (metrics are best-effort)"
+        fi
+
+        if [[ "${REQUIRE_DASHBOARD}" == "1" ]]; then
+          O2_DASHBOARDS="$(curl -fsS --max-time 10 -u "${OO_EMAIL}:${OO_PASS}" \
+            "${O2_BASE}/api/default/dashboards" 2>/dev/null || true)"
+          if grep -Fq 'mcvue — Minecraft Telemetry' <<<"${O2_DASHBOARDS}"; then
+            log "OpenObserve dashboard 'mcvue — Minecraft Telemetry' is provisioned"
+          else
+            fail "OpenObserve dashboard 'mcvue — Minecraft Telemetry' is missing"
+          fi
+        else
+          log "REQUIRE_DASHBOARD=0: skipping dashboard assertion"
         fi
       fi
     fi

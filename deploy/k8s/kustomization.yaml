@@ -26,3 +26,15 @@ resources:
 images:
   - name: mcvue/pinger
   - name: mcvue/lister
+
+# The declarative OpenObserve dashboard (JSON + import script) is bundled into a
+# ConfigMap by kustomize so deploy.sh can provision it without clicking in the
+# UI. A stable name (no hash suffix) keeps the Job's volume reference simple;
+# deploy.sh deletes the stale import Job before applying so it re-reads updates.
+configMapGenerator:
+  - name: openobserve-dashboard
+    files:
+      - mcvue-dashboard.json=dashboard/mcvue-dashboard.json
+      - import-dashboard.ts=dashboard/import-dashboard.ts
+generatorOptions:
+  disableNameSuffixHash: true

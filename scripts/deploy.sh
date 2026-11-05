@@ -83,7 +83,8 @@ trap 'rm -rf "${OVERLAY_DIR}"' EXIT
 
 "${KUBECTL_BIN}" apply -f "${REPO_ROOT}/deploy/k8s/namespace.yaml"
 ensure_openobserve_secret
-"${KUBECTL_BIN}" -n "${NAMESPACE}" delete job pinger-once lister-once --ignore-not-found
+"${KUBECTL_BIN}" -n "${NAMESPACE}" delete job \
+  pinger-once lister-once openobserve-dashboard-import --ignore-not-found
 "${KUBECTL_BIN}" apply -k "${OVERLAY_DIR}"
 
 # If the Secret was just (re)created, make sure an already-running collector
@@ -102,7 +103,7 @@ for deployment in otel-collector pinger lister; do
     --timeout="${WAIT_TIMEOUT}"
 done
 
-for job in pinger-once lister-once; do
+for job in pinger-once lister-once openobserve-dashboard-import; do
   log "Waiting for job/${job} (${JOB_TIMEOUT}s)"
   if ! "${KUBECTL_BIN}" -n "${NAMESPACE}" wait \
     --for=condition=complete "job/${job}" --timeout="${JOB_TIMEOUT}s"; then

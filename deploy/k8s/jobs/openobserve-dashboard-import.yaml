@@ -1,0 +1,83 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openobserve-dashboard-import
+  labels:
+    app.kubernetes.io/name: openobserve-dashboard
+    app.kubernetes.io/component: validation
+    app.kubernetes.io/part-of: mcvue
+spec:
+  # The import script is idempotent (create-or-update by title), so a transient
+  # network failure retries cleanly instead of leaving a half-provisioned
+  # dashboard.
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: openobserve-dashboard
+        app.kubernetes.io/component: validation
+        app.kubernetes.io/part-of: mcvue
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: import
+          image: oven/bun:1.4.4
+          imagePullPolicy: IfNotPresent
+          command: ["bun"]
+          args: ["/etc/dashboard/import-dashboard.ts"]
+          env:
+            - name: OPENOBSERVE_URL
+              value: http://openobserve:5080
+            - name: OPENOBSERVE_ORG
+              value: default
+            - name: DASHBOARD_FILE
+              value: /etc/dashboard/mcvue-dashboard.json
+            - name: DASHBOARD_TITLE
+              value: "mcvue — Minecraft Telemetry"
+            - name: HOME
+              value: /tmp
+            - name: TMPDIR
+              value: /tmp
+            - name: ZO_ROOT_USER_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: openobserve-auth
+                  key: ZO_ROOT_USER_EMAIL
+            - name: ZO_ROOT_USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: openobserve-auth
+                  key: ZO_ROOT_USER_PASSWORD
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: dashboard
+              mountPath: /etc/dashboard
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: dashboard
+          configMap:
+            name: openobserve-dashboard
+        - name: tmp
+          emptyDir: {}

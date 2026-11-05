@@ -88,6 +88,8 @@ jobs:
         run: docker compose -f test/compose.yml config --quiet
       - name: kustomize build
         run: mise x -- kubectl kustomize deploy/k8s > /dev/null
+      - name: dashboard check
+        run: scripts/check-dashboard.sh
       - name: shellcheck
         run: mise x -- shellcheck scripts/*.sh
       - name: biome

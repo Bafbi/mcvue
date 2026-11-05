@@ -25,10 +25,12 @@ mise x -- kubectl kustomize deploy/k8s > /tmp/mcvue.yaml
 mise x -- kubectl apply --dry-run=client -f /tmp/mcvue.yaml
 ```
 
-Expected: every command exits 0 and the dry run reports the namespace, four
-configmaps, four services, three deployments, one StatefulSet, two ingresses
-and two jobs as `created (dry run)`. The `openobserve-auth` Secret is created by
-`deploy.sh`, not by `kubectl apply -k`, because it must never be committed.
+Expected: every command exits 0 and the dry run reports the namespace, five
+configmaps (including the generated `openobserve-dashboard` ConfigMap), four
+services, three deployments, one StatefulSet, two ingresses and three jobs
+(`pinger-once`, `lister-once`, `openobserve-dashboard-import`) as
+`created (dry run)`. The `openobserve-auth` Secret is created by `deploy.sh`,
+not by `kubectl apply -k`, because it must never be committed.
 
 ## 1. Build and push images
 
@@ -63,7 +65,11 @@ that rewrites `mcvue/{pinger,lister}` to
 `registry.internal/mcvue/{pinger,lister}:<tag>`, applies it, and waits for the
 OpenObserve StatefulSet, collector, pinger and lister Deployments. Each once-job
 has an init container that waits for the collector, so a Job never races
-collector startup. Expected:
+collector startup. A third Job, `openobserve-dashboard-import`, runs an
+`oven/bun:1.4.4` script (bundled into the `openobserve-dashboard` ConfigMap by
+kustomize) that waits for OpenObserve `/healthz`, authenticates with
+`openobserve-auth`, and idempotently creates-or-updates the dashboard by title.
+Expected:
 
 ```
 statefulset.apps/openobserve condition met
@@ -72,6 +78,7 @@ deployment "pinger" successfully rolled out
 deployment "lister" successfully rolled out
 job/pinger-once condition met
 job/lister-once condition met
+job/openobserve-dashboard-import condition met
 ```
 
 If `openobserve-auth` is missing while `data-openobserve-0` exists, deploy stops:
@@ -119,7 +126,10 @@ applies **only** the once-jobs overlay. It:
    and (best-effort) checks for `pinger_*` / `lister_*` metric streams. Set
    `REQUIRE_OPENOBSERVE=0` to skip; set `REQUIRE_OPENOBSERVE_METRICS=1` to make
    metric streams mandatory;
-8. with `VALIDATE_TAILNET=1`, resolves both Tailscale Ingresses and curls their
+8. using the same port-forward, asserts the `mcvue — Minecraft Telemetry`
+   dashboard exists by title via `GET /api/default/dashboards`. Set
+   `REQUIRE_DASHBOARD=0` to skip (default `1`);
+9. with `VALIDATE_TAILNET=1`, resolves both Tailscale Ingresses and curls their
    `/healthz` endpoints from this host, with retries for certificate issuance.
 
 Expected tail:
@@ -163,6 +173,34 @@ requires the OpenObserve API or `OPENOBSERVE_ALLOW_RESET=1` (destructive).
 Certificate issuance is asynchronous; the first request can return a TLS
 handshake failure for a minute or two while the operator obtains the
 `*.ts.net` certificate. The exact hostname suffix depends on the tailnet.
+
+## Declarative dashboard
+
+`deploy/k8s/dashboard/mcvue-dashboard.json` is a declarative OpenObserve
+dashboard (schema v1, the format `openobserve:v1.0.1` stores natively) titled
+**"mcvue — Minecraft Telemetry"**. It is not clicked together in the UI:
+`kustomize` bundles the JSON and `import-dashboard.ts` into the
+`openobserve-dashboard` ConfigMap, and the `openobserve-dashboard-import` Job
+runs the import script on every `cluster:deploy`. The script is idempotent — it
+lists dashboards by title and creates or updates in place, so re-running deploy
+never duplicates the dashboard.
+
+The dashboard shows:
+
+1. fleet summary stats (active/discovered/up targets, ping success vs error);
+2. a per-server up/down table (`server_name`, `server_address`, up);
+3. ping latency over time, per server;
+4. players online and players max over time, per server;
+5. ping outcomes (success vs error) as a donut;
+6. lister scrape health (jobs by status, entries found over time);
+7. a recent logs & errors table from stream `mcvue`;
+8. `server`, `service_name` and `severity` variables to filter the panels.
+
+View it at <https://mcvue-observe.tail41e568.ts.net/web/> (Dashboards → "mcvue —
+Minecraft Telemetry"). `scripts/check-dashboard.sh` validates the JSON and the
+import script offline (wired into `mise run check` and CI), and
+`REQUIRE_DASHBOARD=1` (default) makes `cluster:validate` assert the title via
+`GET /api/default/dashboards`.
 
 ## 4. Inspect and tear down
 

@@ -91,6 +91,7 @@ Environment knobs:
 | `OPENOBSERVE_ALLOW_RESET` | `0`                                            | `1` recreates the OpenObserve PVC (data loss)     |
 | `VALIDATE_TAILNET`        | `0`                                            | `1` curls both Tailscale ingress health endpoints |
 | `REQUIRE_OPENOBSERVE`     | `1`                                            | `0` skips OpenObserve validation                  |
+| `REQUIRE_DASHBOARD`       | `1`                                            | `0` skips the dashboard-by-title assertion        |
 | `SKIP_BUILD`              | `0`                                            | `1` reuses already-pushed images                  |
 | `NAMESPACE`               | `mcvue-audit`                                  | Target namespace                                  |
 | `KUBECTL`                 | `kubectl` from PATH/mise                       | kubectl override                                  |
@@ -110,6 +111,19 @@ kubectl -n mcvue-audit get ingress
 curl -fsS https://mcvue-observe.tail41e568.ts.net/healthz
 open https://mcvue-observe.tail41e568.ts.net/web/
 ```
+
+A declarative **"mcvue — Minecraft Telemetry"** dashboard is provisioned into
+OpenObserve by `scripts/deploy.sh` (idempotently: create-or-update by title), so
+it never needs to be clicked together in the UI. It shows fleet target counts,
+per-server up/down and latency, players online/max, ping success/error outcomes,
+lister scrape health, and a filterable recent-logs table, with `server`,
+`service_name` and `severity` variables. The dashboard JSON lives at
+`deploy/k8s/dashboard/mcvue-dashboard.json` and is imported by a Kubernetes Job
+(`openobserve-dashboard-import`) that runs an `oven/bun:1.4.4` script bundled
+into a ConfigMap. Open it from the UI at
+<https://mcvue-observe.tail41e568.ts.net/web/> (Dashboards → "mcvue — Minecraft
+Telemetry"), or assert its presence with `mise run cluster:validate`
+(`REQUIRE_DASHBOARD=1`, the default).
 
 OpenObserve keeps 7 days of telemetry on a 10Gi Longhorn PVC. Telemetry is
 ephemeral: `mise run cluster:down` deletes the namespace, the PVC and all

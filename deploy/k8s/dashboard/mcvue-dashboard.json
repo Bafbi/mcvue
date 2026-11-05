@@ -1,0 +1,596 @@
+{
+  "version": 1,
+  "title": "mcvue — Minecraft Telemetry",
+  "description": "Minecraft fleet telemetry: pinger uptime/latency/players and lister scrape health, from pinger & lister OTLP telemetry in OpenObserve.",
+  "role": "",
+  "owner": "",
+  "panels": [
+    {
+      "id": "panel_active",
+      "type": "metric",
+      "fields": {
+        "stream": "pinger_active_targets",
+        "stream_type": "metrics",
+        "x": [],
+        "y": [
+          {
+            "label": "Active targets",
+            "alias": "y_axis_1",
+            "column": "value",
+            "color": "#53ca53",
+            "aggregationFunction": "max"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Active targets",
+        "description": "",
+        "show_legends": false,
+        "legends_position": null,
+        "promql_legend": ""
+      },
+      "query": "SELECT max(value) as y_axis_1 FROM \"pinger_active_targets\"",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_discovered",
+      "type": "metric",
+      "fields": {
+        "stream": "pinger_discovered_targets",
+        "stream_type": "metrics",
+        "x": [],
+        "y": [
+          {
+            "label": "Discovered targets",
+            "alias": "y_axis_1",
+            "column": "value",
+            "color": "#f7b731",
+            "aggregationFunction": "max"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Discovered targets",
+        "description": "",
+        "show_legends": false,
+        "legends_position": null,
+        "promql_legend": ""
+      },
+      "query": "SELECT max(value) as y_axis_1 FROM \"pinger_discovered_targets\"",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_up",
+      "type": "metric",
+      "fields": {
+        "stream": "pinger_up",
+        "stream_type": "metrics",
+        "x": [],
+        "y": [
+          {
+            "label": "Up targets",
+            "alias": "y_axis_1",
+            "column": "server_name",
+            "color": "#20c997",
+            "aggregationFunction": "count-distinct"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Up targets",
+        "description": "",
+        "show_legends": false,
+        "legends_position": null,
+        "promql_legend": ""
+      },
+      "query": "SELECT count(distinct(server_name)) as y_axis_1 FROM \"pinger_up\" WHERE value = 1",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_outcomes",
+      "type": "donut",
+      "fields": {
+        "stream": "mcvue",
+        "stream_type": "logs",
+        "x": [
+          {
+            "label": "Outcome",
+            "alias": "x_axis_1",
+            "column": "body",
+            "color": null
+          }
+        ],
+        "y": [
+          {
+            "label": "Pings",
+            "alias": "y_axis_1",
+            "column": "_timestamp",
+            "color": "#e84393",
+            "aggregationFunction": "count"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Ping outcomes",
+        "description": "",
+        "show_legends": true,
+        "legends_position": "bottom",
+        "promql_legend": ""
+      },
+      "query": "SELECT body as x_axis_1, count(*) as y_axis_1 FROM \"mcvue\" WHERE body IN ('Ping success', 'Ping failed') GROUP BY x_axis_1",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_servers",
+      "type": "table",
+      "fields": {
+        "stream": "pinger_up",
+        "stream_type": "metrics",
+        "x": [
+          {
+            "label": "Server",
+            "alias": "x_axis_1",
+            "column": "server_name",
+            "color": null
+          },
+          {
+            "label": "Address",
+            "alias": "x_axis_2",
+            "column": "server_address",
+            "color": null
+          }
+        ],
+        "y": [
+          {
+            "label": "Up",
+            "alias": "y_axis_1",
+            "column": "value",
+            "color": "#53ca53",
+            "aggregationFunction": "max"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Servers up/down",
+        "description": "",
+        "show_legends": false,
+        "legends_position": null,
+        "promql_legend": ""
+      },
+      "query": "SELECT server_name as x_axis_1, server_address as x_axis_2, max(value) as y_axis_1 FROM \"pinger_up\" GROUP BY server_name, server_address ORDER BY y_axis_1 DESC, x_axis_1",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_latency",
+      "type": "line",
+      "fields": {
+        "stream": "pinger_ping_latency_ms",
+        "stream_type": "metrics",
+        "x": [
+          {
+            "label": "Timestamp",
+            "alias": "x_axis_1",
+            "column": "_timestamp",
+            "color": null,
+            "aggregationFunction": "histogram"
+          },
+          {
+            "label": "Server",
+            "alias": "breakdown",
+            "column": "server_name",
+            "color": null
+          }
+        ],
+        "y": [
+          {
+            "label": "Latency (ms)",
+            "alias": "y_axis_1",
+            "column": "value",
+            "color": "#4f81bd",
+            "aggregationFunction": "avg"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Ping latency (ms)",
+        "description": "",
+        "show_legends": true,
+        "legends_position": "bottom",
+        "promql_legend": ""
+      },
+      "query": "SELECT histogram(_timestamp) as x_axis_1, server_name as breakdown, avg(value) as y_axis_1 FROM \"pinger_ping_latency_ms\" WHERE server_name = '$server' GROUP BY x_axis_1, breakdown ORDER BY x_axis_1",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_players_online",
+      "type": "line",
+      "fields": {
+        "stream": "pinger_players_online",
+        "stream_type": "metrics",
+        "x": [
+          {
+            "label": "Timestamp",
+            "alias": "x_axis_1",
+            "column": "_timestamp",
+            "color": null,
+            "aggregationFunction": "histogram"
+          },
+          {
+            "label": "Server",
+            "alias": "breakdown",
+            "column": "server_name",
+            "color": null
+          }
+        ],
+        "y": [
+          {
+            "label": "Players online",
+            "alias": "y_axis_1",
+            "column": "value",
+            "color": "#9b59b6",
+            "aggregationFunction": "max"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Players online",
+        "description": "",
+        "show_legends": true,
+        "legends_position": "bottom",
+        "promql_legend": ""
+      },
+      "query": "SELECT histogram(_timestamp) as x_axis_1, server_name as breakdown, max(value) as y_axis_1 FROM \"pinger_players_online\" WHERE server_name = '$server' GROUP BY x_axis_1, breakdown ORDER BY x_axis_1",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_players_max",
+      "type": "line",
+      "fields": {
+        "stream": "pinger_players_max",
+        "stream_type": "metrics",
+        "x": [
+          {
+            "label": "Timestamp",
+            "alias": "x_axis_1",
+            "column": "_timestamp",
+            "color": null,
+            "aggregationFunction": "histogram"
+          },
+          {
+            "label": "Server",
+            "alias": "breakdown",
+            "column": "server_name",
+            "color": null
+          }
+        ],
+        "y": [
+          {
+            "label": "Players max",
+            "alias": "y_axis_1",
+            "column": "value",
+            "color": "#e67e22",
+            "aggregationFunction": "max"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Players max",
+        "description": "",
+        "show_legends": true,
+        "legends_position": "bottom",
+        "promql_legend": ""
+      },
+      "query": "SELECT histogram(_timestamp) as x_axis_1, server_name as breakdown, max(value) as y_axis_1 FROM \"pinger_players_max\" WHERE server_name = '$server' GROUP BY x_axis_1, breakdown ORDER BY x_axis_1",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_entries",
+      "type": "line",
+      "fields": {
+        "stream": "lister_scraper_entries_found",
+        "stream_type": "metrics",
+        "x": [
+          {
+            "label": "Timestamp",
+            "alias": "x_axis_1",
+            "column": "_timestamp",
+            "color": null,
+            "aggregationFunction": "histogram"
+          }
+        ],
+        "y": [
+          {
+            "label": "Entries found",
+            "alias": "y_axis_1",
+            "column": "value",
+            "color": "#2ecc71",
+            "aggregationFunction": "max"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Lister entries found",
+        "description": "",
+        "show_legends": true,
+        "legends_position": "bottom",
+        "promql_legend": ""
+      },
+      "query": "SELECT histogram(_timestamp) as x_axis_1, max(value) as y_axis_1 FROM \"lister_scraper_entries_found\" GROUP BY x_axis_1 ORDER BY x_axis_1",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_jobs",
+      "type": "table",
+      "fields": {
+        "stream": "lister_scraper_jobs_total",
+        "stream_type": "metrics",
+        "x": [
+          {
+            "label": "Source",
+            "alias": "x_axis_1",
+            "column": "source",
+            "color": null
+          },
+          {
+            "label": "Status",
+            "alias": "x_axis_2",
+            "column": "status",
+            "color": null
+          }
+        ],
+        "y": [
+          {
+            "label": "Jobs",
+            "alias": "y_axis_1",
+            "column": "value",
+            "color": "#2ecc71",
+            "aggregationFunction": "max"
+          }
+        ],
+        "filter": []
+      },
+      "config": {
+        "title": "Lister scrape jobs",
+        "description": "",
+        "show_legends": false,
+        "legends_position": null,
+        "promql_legend": ""
+      },
+      "query": "SELECT source as x_axis_1, status as x_axis_2, max(value) as y_axis_1 FROM \"lister_scraper_jobs_total\" GROUP BY source, status",
+      "queryType": "sql",
+      "customQuery": true
+    },
+    {
+      "id": "panel_logs",
+      "type": "table",
+      "fields": {
+        "stream": "mcvue",
+        "stream_type": "logs",
+        "x": [
+          {
+            "label": "Timestamp",
+            "alias": "x_axis_1",
+            "column": "_timestamp",
+            "color": null
+          },
+          {
+            "label": "Service",
+            "alias": "x_axis_2",
+            "column": "service_name",
+            "color": null
+          },
+          {
+            "label": "Severity",
+            "alias": "x_axis_3",
+            "column": "severity",
+            "color": null
+          },
+          {
+            "label": "Server",
+            "alias": "x_axis_4",
+            "column": "server",
+            "color": null
+          },
+          {
+            "label": "Address",
+            "alias": "x_axis_5",
+            "column": "address",
+            "color": null
+          },
+          {
+            "label": "Body",
+            "alias": "x_axis_6",
+            "column": "body",
+            "color": null
+          }
+        ],
+        "y": [],
+        "filter": []
+      },
+      "config": {
+        "title": "Recent logs & errors",
+        "description": "",
+        "show_legends": false,
+        "legends_position": null,
+        "promql_legend": ""
+      },
+      "query": "SELECT _timestamp as x_axis_1, service_name as x_axis_2, severity as x_axis_3, server as x_axis_4, address as x_axis_5, body as x_axis_6 FROM \"mcvue\" WHERE match_field_ignore_case(severity, '$severity') AND service_name = '$service_name' AND server = '$server' ORDER BY _timestamp DESC LIMIT 100",
+      "queryType": "sql",
+      "customQuery": true
+    }
+  ],
+  "layouts": [
+    {
+      "x": 0,
+      "y": 0,
+      "w": 3,
+      "h": 4,
+      "i": 1,
+      "panelId": "panel_active",
+      "static": false
+    },
+    {
+      "x": 3,
+      "y": 0,
+      "w": 3,
+      "h": 4,
+      "i": 2,
+      "panelId": "panel_discovered",
+      "static": false
+    },
+    {
+      "x": 6,
+      "y": 0,
+      "w": 3,
+      "h": 4,
+      "i": 3,
+      "panelId": "panel_up",
+      "static": false
+    },
+    {
+      "x": 9,
+      "y": 0,
+      "w": 3,
+      "h": 4,
+      "i": 4,
+      "panelId": "panel_outcomes",
+      "static": false
+    },
+    {
+      "x": 0,
+      "y": 4,
+      "w": 6,
+      "h": 8,
+      "i": 5,
+      "panelId": "panel_servers",
+      "static": false
+    },
+    {
+      "x": 6,
+      "y": 4,
+      "w": 6,
+      "h": 8,
+      "i": 6,
+      "panelId": "panel_latency",
+      "static": false
+    },
+    {
+      "x": 0,
+      "y": 12,
+      "w": 6,
+      "h": 8,
+      "i": 7,
+      "panelId": "panel_players_online",
+      "static": false
+    },
+    {
+      "x": 6,
+      "y": 12,
+      "w": 6,
+      "h": 8,
+      "i": 8,
+      "panelId": "panel_players_max",
+      "static": false
+    },
+    {
+      "x": 0,
+      "y": 20,
+      "w": 6,
+      "h": 8,
+      "i": 9,
+      "panelId": "panel_entries",
+      "static": false
+    },
+    {
+      "x": 6,
+      "y": 20,
+      "w": 6,
+      "h": 8,
+      "i": 10,
+      "panelId": "panel_jobs",
+      "static": false
+    },
+    {
+      "x": 0,
+      "y": 28,
+      "w": 12,
+      "h": 10,
+      "i": 11,
+      "panelId": "panel_logs",
+      "static": false
+    }
+  ],
+  "variables": {
+    "list": [
+      {
+        "type": "query_values",
+        "name": "server",
+        "label": "Server",
+        "query_data": {
+          "stream_type": "logs",
+          "stream": "mcvue",
+          "field": "server",
+          "max_record_size": 1000
+        },
+        "value": null,
+        "options": null
+      },
+      {
+        "type": "query_values",
+        "name": "service_name",
+        "label": "Service",
+        "query_data": {
+          "stream_type": "logs",
+          "stream": "mcvue",
+          "field": "service_name",
+          "max_record_size": 100
+        },
+        "value": null,
+        "options": null
+      },
+      {
+        "type": "custom",
+        "name": "severity",
+        "label": "Severity",
+        "query_data": null,
+        "value": "error",
+        "options": [
+          {
+            "label": "Error",
+            "value": "error"
+          },
+          {
+            "label": "Warning",
+            "value": "warn"
+          },
+          {
+            "label": "Info",
+            "value": "info"
+          },
+          {
+            "label": "Debug",
+            "value": "debug"
+          }
+        ]
+      }
+    ]
+  }
+}

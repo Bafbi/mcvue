@@ -6,6 +6,7 @@ namespace: mcvue-audit
 resources:
   - pinger-once.yaml
   - lister-once.yaml
+  - openobserve-dashboard-import.yaml
 
 images:
   - name: mcvue/pinger
