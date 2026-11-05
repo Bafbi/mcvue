@@ -10,6 +10,9 @@ run = "bun run service:once"
 [tasks.fmt]
 run = "biome format --write ."
 
+[tasks."fmt:check"]
+run = "biome format ."
+
 [tasks.lint]
 run = "biome check ."
 

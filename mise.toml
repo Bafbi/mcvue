@@ -63,8 +63,8 @@ description = "Check Markdown, JSON and YAML formatting/lint with Biome"
 run = "biome check ."
 
 [tasks."compose:config"]
-description = "Validate the local compose stack"
-run = "docker compose -f test/compose.yml config --quiet"
+description = "Validate the local compose stack (SKIP_COMPOSE=1 on hosts without Docker)"
+run = 'if [ "${SKIP_COMPOSE:-0}" = "1" ]; then echo "SKIP_COMPOSE=1: skipping docker compose validation"; else docker compose -f test/compose.yml config --quiet; fi'
 
 [tasks."compose:up"]
 description = "Start the local compose stack"
