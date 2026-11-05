@@ -29,15 +29,15 @@ if (d.title !== "mcvue \u2014 Minecraft Telemetry") {
   throw new Error(`unexpected title: ${d.title}`);
 }
 if (d.version !== 1) throw new Error(`unexpected dashboard version: ${d.version}`);
-if (!Array.isArray(d.panels) || d.panels.length < 8) {
-  throw new Error(`expected at least 8 panels, got ${d.panels?.length ?? 0}`);
+if (!Array.isArray(d.panels) || d.panels.length !== 11) {
+  throw new Error(`expected 11 panels, got ${d.panels?.length ?? 0}`);
 }
 if (!Array.isArray(d.layouts) || d.layouts.length !== d.panels.length) {
   throw new Error("layout count does not match panel count");
 }
 const vars = d.variables?.list ?? [];
-if (vars.length < 3) {
-  throw new Error(`expected at least 3 variables, got ${vars.length}`);
+if (vars.length !== 3 || !["server", "service_name", "severity"].every((name) => vars.some((v) => v.name === name))) {
+  throw new Error(`expected server, service_name and severity variables, got ${JSON.stringify(vars.map((v) => v.name))}`);
 }
 for (const p of d.panels) {
   if (!p.id || !p.type || !p.query || !p.fields?.stream || !p.fields?.stream_type) {

@@ -127,8 +127,10 @@ applies **only** the once-jobs overlay. It:
    `REQUIRE_OPENOBSERVE=0` to skip; set `REQUIRE_OPENOBSERVE_METRICS=1` to make
    metric streams mandatory;
 8. using the same port-forward, asserts the `mcvue — Minecraft Telemetry`
-   dashboard exists by title via `GET /api/default/dashboards`. Set
-   `REQUIRE_DASHBOARD=0` to skip (default `1`);
+   dashboard exists by title via `GET /api/default/dashboards` and fetches the
+   dashboard detail to require 11 panels and the
+   `server`/`service_name`/`severity` variables. Set `REQUIRE_DASHBOARD=0` to
+   skip;
 9. with `VALIDATE_TAILNET=1`, resolves both Tailscale Ingresses and curls their
    `/healthz` endpoints from this host, with retries for certificate issuance.
 
@@ -194,13 +196,17 @@ The dashboard shows:
 5. ping outcomes (success vs error) as a donut;
 6. lister scrape health (jobs by status, entries found over time);
 7. a recent logs & errors table from stream `mcvue`;
-8. `server`, `service_name` and `severity` variables to filter the panels.
+8. `server`, `service_name` and `severity` variables. `server` filters the
+   latency/players panels; all three filter the logs table. Fleet stats, the
+   outcome donut and the summary tables are fleet-wide.
 
 View it at <https://mcvue-observe.tail41e568.ts.net/web/> (Dashboards → "mcvue —
 Minecraft Telemetry"). `scripts/check-dashboard.sh` validates the JSON and the
 import script offline (wired into `mise run check` and CI), and
 `REQUIRE_DASHBOARD=1` (default) makes `cluster:validate` assert the title via
-`GET /api/default/dashboards`.
+`GET /api/default/dashboards` **and** fetches the dashboard detail to require
+11 panels and the `server`/`service_name`/`severity` variables (set
+`REQUIRE_DASHBOARD=0` to skip).
 
 ## 4. Inspect and tear down
 

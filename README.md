@@ -116,8 +116,9 @@ A declarative **"mcvue — Minecraft Telemetry"** dashboard is provisioned into
 OpenObserve by `scripts/deploy.sh` (idempotently: create-or-update by title), so
 it never needs to be clicked together in the UI. It shows fleet target counts,
 per-server up/down and latency, players online/max, ping success/error outcomes,
-lister scrape health, and a filterable recent-logs table, with `server`,
-`service_name` and `severity` variables. The dashboard JSON lives at
+lister scrape health, and a filterable recent-logs table. The `server` variable
+filters latency/players; `service_name`, `severity` and `server` filter the logs
+table; fleet summary panels remain fleet-wide. The dashboard JSON lives at
 `deploy/k8s/dashboard/mcvue-dashboard.json` and is imported by a Kubernetes Job
 (`openobserve-dashboard-import`) that runs an `oven/bun:1.4.4` script bundled
 into a ConfigMap. Open it from the UI at

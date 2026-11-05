@@ -11,7 +11,7 @@ spec:
   # network failure retries cleanly instead of leaving a half-provisioned
   # dashboard.
   backoffLimit: 3
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 900
   template:
     metadata:
       labels:

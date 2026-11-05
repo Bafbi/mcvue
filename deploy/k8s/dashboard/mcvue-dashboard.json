@@ -209,7 +209,7 @@
         "legends_position": "bottom",
         "promql_legend": ""
       },
-      "query": "SELECT histogram(_timestamp) as x_axis_1, server_name as breakdown, avg(value) as y_axis_1 FROM \"pinger_ping_latency_ms\" WHERE server_name = '$server' GROUP BY x_axis_1, breakdown ORDER BY x_axis_1",
+      "query": "SELECT histogram(_timestamp) as x_axis_1, server_name as breakdown, avg(value) as y_axis_1 FROM \"pinger_ping_latency_ms\" WHERE server_address = '$server' GROUP BY x_axis_1, breakdown ORDER BY x_axis_1",
       "queryType": "sql",
       "customQuery": true
     },
@@ -252,7 +252,7 @@
         "legends_position": "bottom",
         "promql_legend": ""
       },
-      "query": "SELECT histogram(_timestamp) as x_axis_1, server_name as breakdown, max(value) as y_axis_1 FROM \"pinger_players_online\" WHERE server_name = '$server' GROUP BY x_axis_1, breakdown ORDER BY x_axis_1",
+      "query": "SELECT histogram(_timestamp) as x_axis_1, server_name as breakdown, max(value) as y_axis_1 FROM \"pinger_players_online\" WHERE server_address = '$server' GROUP BY x_axis_1, breakdown ORDER BY x_axis_1",
       "queryType": "sql",
       "customQuery": true
     },
@@ -295,7 +295,7 @@
         "legends_position": "bottom",
         "promql_legend": ""
       },
-      "query": "SELECT histogram(_timestamp) as x_axis_1, server_name as breakdown, max(value) as y_axis_1 FROM \"pinger_players_max\" WHERE server_name = '$server' GROUP BY x_axis_1, breakdown ORDER BY x_axis_1",
+      "query": "SELECT histogram(_timestamp) as x_axis_1, server_name as breakdown, max(value) as y_axis_1 FROM \"pinger_players_max\" WHERE server_address = '$server' GROUP BY x_axis_1, breakdown ORDER BY x_axis_1",
       "queryType": "sql",
       "customQuery": true
     },
@@ -432,7 +432,7 @@
         "legends_position": null,
         "promql_legend": ""
       },
-      "query": "SELECT _timestamp as x_axis_1, service_name as x_axis_2, severity as x_axis_3, server as x_axis_4, address as x_axis_5, body as x_axis_6 FROM \"mcvue\" WHERE match_field_ignore_case(severity, '$severity') AND service_name = '$service_name' AND server = '$server' ORDER BY _timestamp DESC LIMIT 100",
+      "query": "SELECT _timestamp as x_axis_1, service_name as x_axis_2, severity as x_axis_3, server as x_axis_4, address as x_axis_5, body as x_axis_6 FROM \"mcvue\" WHERE match_field_ignore_case(severity, '$severity') AND service_name = '$service_name' AND address = '$server' ORDER BY _timestamp DESC LIMIT 100",
       "queryType": "sql",
       "customQuery": true
     }
@@ -543,15 +543,17 @@
       {
         "type": "query_values",
         "name": "server",
-        "label": "Server",
+        "label": "Server address",
         "query_data": {
           "stream_type": "logs",
           "stream": "mcvue",
-          "field": "server",
+          "field": "address",
           "max_record_size": 1000
         },
-        "value": null,
-        "options": null
+        "value": "_o2_all_",
+        "options": null,
+        "selectAllValueForMultiSelect": "all",
+        "escapeSingleQuotes": true
       },
       {
         "type": "query_values",
@@ -563,8 +565,10 @@
           "field": "service_name",
           "max_record_size": 100
         },
-        "value": null,
-        "options": null
+        "value": "_o2_all_",
+        "options": null,
+        "selectAllValueForMultiSelect": "all",
+        "escapeSingleQuotes": true
       },
       {
         "type": "custom",
@@ -573,6 +577,10 @@
         "query_data": null,
         "value": "error",
         "options": [
+          {
+            "label": "All",
+            "value": "_o2_all_"
+          },
           {
             "label": "Error",
             "value": "error"
@@ -589,7 +597,8 @@
             "label": "Debug",
             "value": "debug"
           }
-        ]
+        ],
+        "escapeSingleQuotes": true
       }
     ]
   }

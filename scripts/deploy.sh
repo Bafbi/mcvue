@@ -10,6 +10,7 @@
 #   WAIT_TIMEOUT  Rollout timeout (default 180s).
 #   OPENOBSERVE_TIMEOUT  OpenObserve StatefulSet timeout (default 300s).
 #   JOB_TIMEOUT   Once-job timeout in seconds (default 300).
+#   DASHBOARD_JOB_TIMEOUT  Dashboard import timeout in seconds (default 900).
 #   OPENOBSERVE_EMAIL / OPENOBSERVE_PASSWORD  First-install root credentials
 #                   (defaults: admin@mcvue.local and a generated strong value).
 #   OPENOBSERVE_ALLOW_RESET  Set to 1 to delete the OpenObserve PVC when the
@@ -25,6 +26,7 @@ NAMESPACE="${NAMESPACE:-mcvue-audit}"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-180s}"
 OPENOBSERVE_TIMEOUT="${OPENOBSERVE_TIMEOUT:-300s}"
 JOB_TIMEOUT="${JOB_TIMEOUT:-300}"
+DASHBOARD_JOB_TIMEOUT="${DASHBOARD_JOB_TIMEOUT:-900}"
 KUBECTL_BIN="$(resolve_kubectl)"
 TAG="$(resolve_tag)"
 
@@ -104,9 +106,13 @@ for deployment in otel-collector pinger lister; do
 done
 
 for job in pinger-once lister-once openobserve-dashboard-import; do
-  log "Waiting for job/${job} (${JOB_TIMEOUT}s)"
+  job_timeout="${JOB_TIMEOUT}"
+  if [[ "${job}" == "openobserve-dashboard-import" ]]; then
+    job_timeout="${DASHBOARD_JOB_TIMEOUT}"
+  fi
+  log "Waiting for job/${job} (${job_timeout}s)"
   if ! "${KUBECTL_BIN}" -n "${NAMESPACE}" wait \
-    --for=condition=complete "job/${job}" --timeout="${JOB_TIMEOUT}s"; then
+    --for=condition=complete "job/${job}" --timeout="${job_timeout}s"; then
     "${KUBECTL_BIN}" -n "${NAMESPACE}" describe "job/${job}" || true
     "${KUBECTL_BIN}" -n "${NAMESPACE}" logs "job/${job}" --all-containers=true || true
     die "job/${job} did not complete"

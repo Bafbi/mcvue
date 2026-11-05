@@ -357,10 +357,23 @@ EOF
         if [[ "${REQUIRE_DASHBOARD}" == "1" ]]; then
           O2_DASHBOARDS="$(curl -fsS --max-time 10 -u "${OO_EMAIL}:${OO_PASS}" \
             "${O2_BASE}/api/default/dashboards" 2>/dev/null || true)"
-          if grep -Fq 'mcvue — Minecraft Telemetry' <<<"${O2_DASHBOARDS}"; then
-            log "OpenObserve dashboard 'mcvue — Minecraft Telemetry' is provisioned"
-          else
+          if ! grep -Fq 'mcvue — Minecraft Telemetry' <<<"${O2_DASHBOARDS}"; then
             fail "OpenObserve dashboard 'mcvue — Minecraft Telemetry' is missing"
+          else
+            DASH_ID="$(grep -o '"dashboardId"[[:space:]]*:[[:space:]]*"[0-9]*"' <<<"${O2_DASHBOARDS}" | head -n 1 | grep -o '[0-9]\+' || true)"
+            if [[ -z "${DASH_ID}" ]]; then
+              fail "could not determine the OpenObserve dashboard id"
+            else
+              DASH_DETAIL="$(curl -fsS --max-time 10 -u "${OO_EMAIL}:${OO_PASS}" \
+                "${O2_BASE}/api/default/dashboards/${DASH_ID}" 2>/dev/null || true)"
+              DASH_PANELS="$(grep -o '"id"[[:space:]]*:[[:space:]]*"panel_' <<<"${DASH_DETAIL}" | wc -l | tr -d ' ')"
+              DASH_VARS="$(grep -oE '"name"[[:space:]]*:[[:space:]]*"(server|service_name|severity)"' <<<"${DASH_DETAIL}" | wc -l | tr -d ' ')"
+              if ((DASH_PANELS < 11 || DASH_VARS < 3)); then
+                fail "OpenObserve dashboard is incomplete (panels=${DASH_PANELS}, variables=${DASH_VARS})"
+              else
+                log "OpenObserve dashboard is provisioned (id=${DASH_ID}, panels=${DASH_PANELS}, variables=${DASH_VARS})"
+              fi
+            fi
           fi
         else
           log "REQUIRE_DASHBOARD=0: skipping dashboard assertion"

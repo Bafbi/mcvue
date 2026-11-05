@@ -17,7 +17,7 @@
 //   ZO_ROOT_USER_PASSWORD Root password from openobserve-auth.
 //   OPENOBSERVE_BASIC_AUTH Optional precomputed "email:password" base64; used
 //                     instead of ZO_ROOT_USER_EMAIL/PASSWORD when present.
-//   HEALTH_TIMEOUT_S  Seconds to wait for /healthz (default 180).
+//   HEALTH_TIMEOUT_S  Seconds to wait for /healthz (default 600).
 
 const url = (process.env.OPENOBSERVE_URL || "http://openobserve:5080").replace(
   /\/+$/,
@@ -27,7 +27,7 @@ const org = process.env.OPENOBSERVE_ORG || "default";
 const dashboardFile =
   process.env.DASHBOARD_FILE || "/etc/dashboard/mcvue-dashboard.json";
 const title = process.env.DASHBOARD_TITLE || "mcvue \u2014 Minecraft Telemetry";
-const healthTimeoutS = Number(process.env.HEALTH_TIMEOUT_S || 180);
+const healthTimeoutS = Number(process.env.HEALTH_TIMEOUT_S || 600);
 
 function authHeader(): string {
   const basic = process.env.OPENOBSERVE_BASIC_AUTH;
