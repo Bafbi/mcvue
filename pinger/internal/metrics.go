@@ -163,11 +163,11 @@ func registerMetrics(store *metricsStore) error {
 
 	_, err = meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
 		for _, status := range store.snapshot() {
-			// Keep one consistent attribute set per server so an up -> down
-			// transition updates the same series instead of creating a new one.
+			// Keep one consistent, bounded attribute set per server. Version is
+			// intentionally not an attribute: it is mutable and would split the
+			// up/down series on every server upgrade.
 			attrs := []attribute.KeyValue{
 				attribute.String("server_name", status.ServerName),
-				attribute.String("version_name", status.VersionName),
 			}
 			latency, playersOnline, playersMax, versionProtocol := 0.0, int64(0), int64(0), int64(0)
 			upValue := int64(0)

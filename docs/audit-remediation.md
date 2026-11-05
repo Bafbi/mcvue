@@ -29,7 +29,7 @@ Evidence commands assume the repository root and a clean checkout.
 SKIP_COMPOSE=1 mise run check
 mise run fmt:check
 mise x -- go mod tidy -diff
-mise x -- go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+mise x -- go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 (cd lister && mise x -- bun audit)
 mise x -- shellcheck scripts/*.sh
 mise x -- kubectl kustomize deploy/k8s > /tmp/mcvue.yaml

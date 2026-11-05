@@ -99,6 +99,12 @@ if ((FAILURES > 0)); then
   exit 1
 fi
 
+# Only consider collector records produced after this validation run so a
+# previous run within the collector's log window cannot produce a false green.
+JOB_START="$("${KUBECTL_BIN}" -n "${NAMESPACE}" get job pinger-once \
+  -o jsonpath='{.status.startTime}' 2>/dev/null || true)"
+[[ -n "${JOB_START}" ]] || die "cannot determine pinger-once start time"
+
 PINGER_LOGS="$("${KUBECTL_BIN}" -n "${NAMESPACE}" logs job/pinger-once --all-containers=true)"
 LISTER_LOGS="$("${KUBECTL_BIN}" -n "${NAMESPACE}" logs job/lister-once --all-containers=true)"
 
@@ -132,7 +138,7 @@ if [[ "${REQUIRE_OTLP}" == "1" ]]; then
   deadline=$((SECONDS + OTLP_TIMEOUT))
   while ((SECONDS < deadline)); do
     COLLECTOR_LOGS="$("${KUBECTL_BIN}" -n "${NAMESPACE}" logs deployment/otel-collector \
-      --since=15m --tail=-1 2>/dev/null || true)"
+      --since-time="${JOB_START}" --tail=-1 2>/dev/null || true)"
     if grep -Eq 'service\.name.*pinger-once' <<<"${COLLECTOR_LOGS}" &&
       grep -Eq 'service\.name.*lister-once' <<<"${COLLECTOR_LOGS}"; then
       OTLP_OK=1

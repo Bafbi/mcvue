@@ -78,9 +78,16 @@ func TestResolveOTLP(t *testing.T) {
 			wantInsecure: false,
 		},
 		{
-			name:         "insecure=true overrides https",
+			name:         "https scheme wins over insecure=true",
 			flagEndpoint: "https://collector.example.com:4317",
 			envInsecure:  "true",
+			wantEndpoint: "collector.example.com:4317",
+			wantInsecure: false,
+		},
+		{
+			name:         "http scheme wins over insecure=false",
+			flagEndpoint: "http://collector.example.com:4317",
+			envInsecure:  "false",
 			wantEndpoint: "collector.example.com:4317",
 			wantInsecure: true,
 		},

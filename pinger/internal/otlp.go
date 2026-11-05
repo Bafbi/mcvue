@@ -34,20 +34,26 @@ func resolveOTLP(flagEndpoint string) otlpConfig {
 		return otlpConfig{endpoint: "localhost:4317", insecure: true}
 	}
 
-	// The OTLP spec treats a scheme-less endpoint as secure by default.
+	// An explicit scheme always wins over the insecure environment variable;
+	// only a scheme-less endpoint consults OTEL_EXPORTER_OTLP_INSECURE.
 	insecure := false
+	hasScheme := false
 	switch {
 	case strings.HasPrefix(endpoint, "https://"):
+		hasScheme = true
 		insecure = false
 		endpoint = strings.TrimPrefix(endpoint, "https://")
 	case strings.HasPrefix(endpoint, "http://"):
+		hasScheme = true
 		insecure = true
 		endpoint = strings.TrimPrefix(endpoint, "http://")
 	}
 
-	if raw, ok := os.LookupEnv("OTEL_EXPORTER_OTLP_INSECURE"); ok {
-		if parsed, err := strconv.ParseBool(raw); err == nil {
-			insecure = parsed
+	if !hasScheme {
+		if raw, ok := os.LookupEnv("OTEL_EXPORTER_OTLP_INSECURE"); ok {
+			if parsed, err := strconv.ParseBool(raw); err == nil {
+				insecure = parsed
+			}
 		}
 	}
 

@@ -64,6 +64,7 @@ make_overlay() {
   cat >"${dir}/kustomization.yaml" <<EOF
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: ${NAMESPACE:-mcvue-audit}
 resources:
   - ../k8s
 images:

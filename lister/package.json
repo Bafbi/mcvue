@@ -23,7 +23,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "bun-types": "latest"
+    "bun-types": "latest",
+    "typescript": "7.0.2"
   },
   "overrides": {
     "protobufjs": "7.6.6",
