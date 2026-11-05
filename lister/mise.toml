@@ -6,3 +6,18 @@ run = "bun run service"
 
 [tasks.service-once]
 run = "bun run service:once"
+
+[tasks.fmt]
+run = "biome format --write ."
+
+[tasks.lint]
+run = "biome check ."
+
+[tasks.typecheck]
+run = "bunx tsc --noEmit"
+
+[tasks.test]
+run = "bun test"
+
+[tasks.check]
+depends = ["lint", "typecheck", "test"]

@@ -1,6 +1,6 @@
 import type { Counter, Histogram } from "@opentelemetry/api";
 import { metrics } from "@opentelemetry/api";
-import type { Logger } from "@opentelemetry/api-logs";
+import type { AnyValueMap, Logger } from "@opentelemetry/api-logs";
 import { logs, SeverityNumber } from "@opentelemetry/api-logs";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-grpc";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-grpc";
@@ -19,6 +19,9 @@ import {
 } from "@opentelemetry/semantic-conventions";
 import { registerMetrics } from "./metrics";
 
+/** Service name used to prefix metric names (breaking rename, no dashboards). */
+const METRIC_PREFIX = "lister";
+
 export type LoggerOptions = {
   serviceName: string;
   serviceVersion: string;
@@ -29,10 +32,10 @@ export type LoggerOptions = {
 export type AppLogger = {
   logger: Logger;
   stdoutLevel: number;
-  debug: (message: string, attributes?: Record<string, unknown>) => void;
-  info: (message: string, attributes?: Record<string, unknown>) => void;
-  warn: (message: string, attributes?: Record<string, unknown>) => void;
-  error: (message: string, attributes?: Record<string, unknown>) => void;
+  debug: (message: string, attributes?: AnyValueMap) => void;
+  info: (message: string, attributes?: AnyValueMap) => void;
+  warn: (message: string, attributes?: AnyValueMap) => void;
+  error: (message: string, attributes?: AnyValueMap) => void;
   shutdown: () => Promise<void>;
 };
 
@@ -42,6 +45,29 @@ export type ListerMetrics = {
   scraperJobDurationSeconds: Histogram;
   httpRequestsTotal: Counter;
 };
+
+/**
+ * Normalize an OTLP endpoint into a full URL. A scheme-less endpoint is
+ * prefixed with http:// when insecure, https:// otherwise. Endpoints that
+ * already carry a scheme are returned unchanged.
+ */
+export const normalizeOtlpEndpoint = (
+  endpoint: string | undefined,
+  insecure: boolean,
+): string | undefined => {
+  if (!endpoint || endpoint.trim() === "") {
+    return undefined;
+  }
+  const trimmed = endpoint.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return insecure ? `http://${trimmed}` : `https://${trimmed}`;
+};
+
+/** Read OTEL_EXPORTER_OTLP_INSECURE (case-insensitive "true"). */
+export const isOtlpInsecure = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.OTEL_EXPORTER_OTLP_INSECURE?.toLowerCase().trim() === "true";
 
 export const initLogger = (options: LoggerOptions): AppLogger => {
   const resource = resourceFromAttributes({
@@ -53,7 +79,7 @@ export const initLogger = (options: LoggerOptions): AppLogger => {
   );
   const provider = new LoggerProvider({
     resource,
-    processors: [new BatchLogRecordProcessor(exporter)],
+    processors: [new BatchLogRecordProcessor({ exporter })],
   });
   const metricExporter = new OTLPMetricExporter(
     options.endpoint ? { url: options.endpoint } : {},
@@ -68,13 +94,19 @@ export const initLogger = (options: LoggerOptions): AppLogger => {
   metrics.setGlobalMeterProvider(meterProvider);
   const meter = metrics.getMeter(options.serviceName, options.serviceVersion);
   const metricSet: ListerMetrics = {
-    scraperJobsTotal: meter.createCounter("scraper_jobs_total"),
-    scraperEntriesFound: meter.createCounter("scraper_entries_found"),
+    scraperJobsTotal: meter.createCounter(
+      `${METRIC_PREFIX}_scraper_jobs_total`,
+    ),
+    scraperEntriesFound: meter.createCounter(
+      `${METRIC_PREFIX}_scraper_entries_found`,
+    ),
     scraperJobDurationSeconds: meter.createHistogram(
-      "scraper_job_duration_seconds",
+      `${METRIC_PREFIX}_scraper_job_duration_seconds`,
       { unit: "s" },
     ),
-    httpRequestsTotal: meter.createCounter("http_requests_total"),
+    httpRequestsTotal: meter.createCounter(
+      `${METRIC_PREFIX}_http_requests_total`,
+    ),
   };
   registerMetrics(metricSet);
   logs.setGlobalLoggerProvider(provider);
@@ -100,7 +132,7 @@ export const initLogger = (options: LoggerOptions): AppLogger => {
     severityNumber: SeverityNumber,
     severityText: string,
     message: string,
-    attributes?: Record<string, unknown>,
+    attributes?: AnyValueMap,
   ): void => {
     logger.emit({
       severityNumber,

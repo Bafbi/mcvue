@@ -7,6 +7,8 @@ export type ListerSourceConfig = {
   interval?: string;
   maxPages?: number;
   concurrency?: number;
+  /** Base listing URL override (defaults to the scraper's own base URL). */
+  url?: string;
 };
 
 export type ListerDefaults = {
@@ -58,6 +60,7 @@ const normalizeSource = (
           : undefined,
     concurrency:
       typeof input.concurrency === "number" ? input.concurrency : undefined,
+    url: typeof input.url === "string" ? input.url : undefined,
   };
 };
 

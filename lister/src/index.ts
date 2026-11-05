@@ -1,9 +1,25 @@
 import { Command } from "commander";
 import { version } from "../package.json";
 import { loadListerConfig } from "./config";
-import { buildCoreConfig, type CoreConfig, parseEnvConfig } from "./coreConfig";
-import { initLogger } from "./logger";
+import {
+  buildCoreConfig,
+  type CoreConfig,
+  type EnvParseIssue,
+  extractVerbosityFromArgv,
+  parseEnvConfig,
+} from "./coreConfig";
+import { initLogger, isOtlpInsecure, normalizeOtlpEndpoint } from "./logger";
 import { buildSources, runOnce, startService } from "./service";
+
+const verbosityResult = extractVerbosityFromArgv(process.argv.slice(2));
+
+const reportEnvIssues = (issues: EnvParseIssue[]): void => {
+  for (const issue of issues) {
+    process.stderr.write(
+      `[WARN] LISTER env: ${issue.variable}=${issue.value} is invalid: ${issue.message}\n`,
+    );
+  }
+};
 
 const program = new Command();
 
@@ -30,35 +46,39 @@ Flags override environment variables.`,
     undefined,
   )
   .option("--once", "Run one scrape iteration and exit", undefined)
+  // Verbosity is extracted from argv ahead of commander (see main) so that the
+  // count-style `-v`, `-vv`, `-vvv`, `-vvvv` and the explicit `--verbosity <0-4>`
+  // forms coexist with the legacy `-v <0-4>` form. These options are registered
+  // here only to surface the flags in `--help`.
   .option(
-    "-v, --verbosity <level>",
-    "Console log verbosity (0=silent, 1=errors, 2=warnings, 3=info, 4=debug)",
-    undefined,
+    "-v, --verbose",
+    "increase verbosity (repeatable: -v, -vv, -vvv, -vvvv)",
   )
+  .option("--verbosity <level>", "explicit verbosity level (0-4)")
   .action(async (options) => {
     const flagConfig: Partial<CoreConfig> = {
       configPath: options.config,
       otlpEndpoint: options.otlpEndpoint,
       once: options.once,
-      verbosity:
-        options.verbosity !== undefined
-          ? Number.parseInt(options.verbosity, 10)
-          : undefined,
+      verbosity: verbosityResult.level,
     };
 
     const envConfig = parseEnvConfig();
-    const coreConfig = buildCoreConfig(flagConfig, envConfig);
+    reportEnvIssues(envConfig.issues);
+    const coreConfig = buildCoreConfig(flagConfig, envConfig.values);
 
     await runLister(coreConfig);
   });
 
-const runLister = async (coreConfig: CoreConfig) => {
+const runLister = async (coreConfig: CoreConfig): Promise<void> => {
   const config = await loadListerConfig(coreConfig.configPath);
-  const serviceName = config.service?.name ?? "lister";
+  const serviceName =
+    process.env.OTEL_SERVICE_NAME || config.service?.name || "lister";
 
-  // OTLP endpoint: core config > OTEL env var
-  const otlpEndpoint =
+  // OTLP endpoint precedence: flag/LISTER > OTEL_EXPORTER_OTLP_ENDPOINT.
+  const rawEndpoint =
     coreConfig.otlpEndpoint || process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+  const otlpEndpoint = normalizeOtlpEndpoint(rawEndpoint, isOtlpInsecure());
 
   const logger = initLogger({
     serviceName,
@@ -85,11 +105,18 @@ const runLister = async (coreConfig: CoreConfig) => {
   });
 
   if (coreConfig.once) {
+    let allOk = true;
     for (const source of sources) {
-      await runOnce(logger, source);
+      const ok = await runOnce(logger, source);
+      if (!ok) {
+        allOk = false;
+      }
     }
     logger.info("Lister run complete");
     await logger.shutdown();
+    if (!allOk) {
+      process.exitCode = 1;
+    }
     return;
   }
 
@@ -106,8 +133,16 @@ const runLister = async (coreConfig: CoreConfig) => {
   process.on("SIGTERM", () => handleSignal("SIGTERM"));
 };
 
+const main = async (): Promise<void> => {
+  if (verbosityResult.error !== undefined) {
+    process.stderr.write(`Lister failed: ${verbosityResult.error}\n`);
+    process.exit(1);
+  }
+  await program.parseAsync(verbosityResult.rest, { from: "user" });
+};
+
 try {
-  await program.parseAsync(process.argv);
+  await main();
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(`Lister failed: ${message}\n`);

@@ -27,7 +27,7 @@ const resolveString = (
   return value ?? fallback;
 };
 
-const parseIntervalMs = (value: string): number => {
+export const parseIntervalMs = (value: string): number => {
   const match = value.match(/^(\d+)(ms|s|m|h|d)$/);
   if (!match) {
     throw new Error(`Invalid interval format: ${value}`);
@@ -70,7 +70,11 @@ const logEntry = (
       sponsored: entry.sponsored,
     },
   });
-  service.debug("Scraped server entry", { source: sourceId, entry });
+  service.debug("Scraped server entry", {
+    source: sourceId,
+    name: entry.name,
+    url: entry.url,
+  });
 };
 
 const logRunSummary = (
@@ -112,6 +116,40 @@ const logError = (
   service.error("Scrape failed", { source: sourceId, error: message });
 };
 
+const recordSuccess = (
+  metrics: ListerMetrics | null,
+  sourceId: string,
+  count: number,
+  durationMs: number,
+): void => {
+  metrics?.scraperJobsTotal.add(1, {
+    source: sourceId,
+    status: "success",
+  });
+  metrics?.scraperEntriesFound.add(count, {
+    source: sourceId,
+  });
+  metrics?.scraperJobDurationSeconds.record(durationMs / 1000, {
+    source: sourceId,
+    status: "success",
+  });
+};
+
+const recordFailure = (
+  metrics: ListerMetrics | null,
+  sourceId: string,
+  durationMs: number,
+): void => {
+  metrics?.scraperJobsTotal.add(1, {
+    source: sourceId,
+    status: "failure",
+  });
+  metrics?.scraperJobDurationSeconds.record(durationMs / 1000, {
+    source: sourceId,
+    status: "failure",
+  });
+};
+
 export type SourceRuntimeConfig = {
   id: string;
   intervalMs: number;
@@ -147,44 +185,49 @@ export const buildSources = (
         options: {
           maxPages: resolveNumber(source.maxPages, defaults?.maxPages),
           concurrency: resolveNumber(source.concurrency, defaults?.concurrency),
+          baseUrl: source.url,
         },
       };
     });
 };
 
+/**
+ * Run a single scrape for a source. Returns true on success (non-zero entries)
+ * and false when the scrape failed or returned zero entries.
+ */
 export const runOnce = async (
   service: ServiceLogger,
   source: SourceRuntimeConfig,
-): Promise<void> => {
+): Promise<boolean> => {
   const started = Date.now();
   const metrics = resolveMetrics();
   try {
-    const entries = await source.scraper.list(source.options);
-    for (const entry of entries) {
+    const result = await source.scraper.list(source.options);
+    if (result.entries.length === 0) {
+      const durationMs = Date.now() - started;
+      recordFailure(metrics, source.id, durationMs);
+      logError(service, source.id, new Error("scraper returned 0 entries"));
+      return false;
+    }
+    for (const entry of result.entries) {
       logEntry(service, source.id, entry);
     }
     const durationMs = Date.now() - started;
-    logRunSummary(service, source.id, entries.length, durationMs);
-    metrics?.scraperJobsTotal.add(1, {
-      source: source.id,
-      status: "success",
-    });
-    metrics?.scraperEntriesFound.add(entries.length, {
-      source: source.id,
-    });
-    metrics?.scraperJobDurationSeconds.record(durationMs / 1000, {
-      source: source.id,
-    });
+    logRunSummary(service, source.id, result.entries.length, durationMs);
+    if (result.truncated) {
+      service.debug("Scrape truncated by maxPages", {
+        source: source.id,
+        pagesFetched: result.pagesFetched,
+        totalPages: result.totalPages,
+      });
+    }
+    recordSuccess(metrics, source.id, result.entries.length, durationMs);
+    return true;
   } catch (error) {
     const durationMs = Date.now() - started;
-    metrics?.scraperJobsTotal.add(1, {
-      source: source.id,
-      status: "failure",
-    });
-    metrics?.scraperJobDurationSeconds.record(durationMs / 1000, {
-      source: source.id,
-    });
+    recordFailure(metrics, source.id, durationMs);
     logError(service, source.id, error);
+    return false;
   }
 };
 
@@ -193,21 +236,44 @@ export const startService = (
   sources: SourceRuntimeConfig[],
 ): { stop: () => void } => {
   const timers: NodeJS.Timeout[] = [];
+  const inFlight = new Map<string, boolean>();
+
   for (const source of sources) {
-    const execute = () => {
+    const execute = async (): Promise<void> => {
+      if (inFlight.get(source.id)) {
+        service.warn("Skipping run: previous run still in flight", {
+          source: source.id,
+        });
+        return;
+      }
+      inFlight.set(source.id, true);
       service.info("Scrape starting", {
         source: source.id,
         intervalMs: source.intervalMs,
       });
-      void runOnce(service, source);
+      try {
+        await runOnce(service, source);
+      } finally {
+        inFlight.set(source.id, false);
+      }
     };
-    execute();
-    timers.push(setInterval(execute, source.intervalMs));
+
+    const schedule = () => {
+      // Add jitter (up to 20% of the interval) so sources do not fire in lockstep.
+      const jitterMs = Math.floor(Math.random() * source.intervalMs * 0.2);
+      const timer = setTimeout(() => {
+        void execute().finally(schedule);
+      }, source.intervalMs + jitterMs);
+      timers.push(timer);
+    };
+
+    void execute().finally(schedule);
   }
+
   return {
     stop: () => {
       for (const timer of timers) {
-        clearInterval(timer);
+        clearTimeout(timer);
       }
     },
   };

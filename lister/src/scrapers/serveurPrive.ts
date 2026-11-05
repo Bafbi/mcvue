@@ -1,22 +1,19 @@
 import * as cheerio from "cheerio";
-import { fetchWithMetrics } from "../http";
-import type { Scraper, ScraperOptions, ServerEntry } from "../types";
+import { fetchWithRetry } from "../http";
+import type {
+  Scraper,
+  ScraperOptions,
+  ScraperResult,
+  ServerEntry,
+} from "../types";
 
 const SOURCE_ID = "serveur-prive";
 const BASE_URL = "https://serveur-prive.net/minecraft";
+const USER_AGENT = "mcvue-lister/0.1";
 
-const buildPageUrl = (page: number): string => {
-  if (page <= 1) return BASE_URL;
-  return `${BASE_URL}/page/${page}`;
-};
-
-const parseTotalPages = (html: string): number => {
-  const $ = cheerio.load(html);
-  const lastLink = $(".paginate-right").attr("href");
-  if (!lastLink) return 1;
-  const match = lastLink.match(/\/page\/(\d+)/);
-  const parsed = match ? Number.parseInt(match[1], 10) : 1;
-  return Number.isNaN(parsed) ? 1 : parsed;
+const buildPageUrl = (baseUrl: string, page: number): string => {
+  if (page <= 1) return baseUrl;
+  return `${baseUrl}/page/${page}`;
 };
 
 const resolveConcurrency = (options?: ScraperOptions): number => {
@@ -34,83 +31,87 @@ const normalizeText = (value: string | undefined): string | undefined => {
   return cleaned.length > 0 ? cleaned : undefined;
 };
 
-const parseNumber = (value: string | undefined): number | undefined => {
+/** Parse an integer from text, tolerating thousands separators (commas). */
+const parseIntText = (value: string | undefined): number | undefined => {
   if (!value) return undefined;
-  const cleaned = value.replace(/[^0-9]/g, "");
-  if (!cleaned) return undefined;
-  const parsed = Number.parseInt(cleaned, 10);
+  const digits = value.replace(/,/g, "").match(/\d+/);
+  if (!digits) return undefined;
+  const parsed = Number.parseInt(digits[0], 10);
   return Number.isNaN(parsed) ? undefined : parsed;
 };
 
 const parsePlayers = (value: string | undefined): ServerEntry["players"] => {
   if (!value) return undefined;
-  const match = value.match(/(\d+)\s*\/\s*(\d+)/);
+  const normalized = value.replace(/\s+/g, " ").trim();
+  const match = normalized.match(/(\d[\d,]*)\s*\/\s*(\d[\d,]*)/);
   if (!match) return undefined;
   return {
-    current: parseNumber(match[1]),
-    max: parseNumber(match[2]),
+    current: parseIntText(match[1]),
+    max: parseIntText(match[2]),
   };
 };
 
-const parseVoteCount = (
-  $item: cheerio.Cheerio<cheerio.Element>,
-): number | undefined => {
-  const labelSelectors = [
-    ".list-infos-item:has(.fa-arrow-pointer)",
-    ".list-infos-item:has(.fa-thumbs-up)",
-    ".list-infos-item:has(.fa-heart)",
-    '.list-infos-item:contains("Votes")',
-  ];
-  for (const selector of labelSelectors) {
-    const value = $item
-      .find(`${selector} .list-infos-item-value`)
-      .first()
-      .text()
-      .trim();
-    const parsed = parseNumber(value);
-    if (parsed !== undefined) return parsed;
-  }
-  return undefined;
+const parseTotalPages = ($: cheerio.CheerioAPI): number => {
+  let max = 1;
+  $(".pagination-list .pagination-link").each((_, element) => {
+    const href = $(element).attr("href");
+    if (!href) return;
+    const match = href.match(/\/page\/(\d+)/);
+    if (!match) return;
+    const page = Number.parseInt(match[1], 10);
+    if (!Number.isNaN(page) && page > max) max = page;
+  });
+  return max;
 };
 
 const parseEntries = (html: string): ServerEntry[] => {
   const $ = cheerio.load(html);
   const entries: ServerEntry[] = [];
 
-  $(".ranking-list-item").each((_, element) => {
+  $(".serveur-item").each((_, element) => {
     const $item = $(element);
-    const titleLink = $item.find(".ranking-list-item-title").first();
+    const titleLink = $item.find(".serveur-item-title").first();
     const name = normalizeText(titleLink.text());
     const url = titleLink.attr("href");
     if (!name || !url) return;
 
     const ip = normalizeText(
-      $item
-        .find(".ranking-list-item-infos-link [data-code-content]")
-        .first()
-        .text(),
+      $item.find(".serveur-connection-address").first().text(),
     );
     const description = normalizeText(
-      $item.find(".ranking-list-item-intro").first().text(),
+      $item.find(".serveur-item-description").first().text(),
     );
     const tags = $item
-      .find(".ranking-list-item-tags .tag")
+      .find(".tags-list .tag")
       .map((_, tag) => normalizeText($(tag).text()))
       .get()
-      .filter(Boolean) as string[];
-    const rankText = normalizeText(
-      $item.find(".ranking-list-item-rank").first().text(),
+      .filter((tag): tag is string => Boolean(tag));
+    const rank = parseIntText(
+      normalizeText(
+        $item
+          .find(".serveur-position-wrapper .serveur-position")
+          .first()
+          .text(),
+      ),
     );
-    const votes = parseVoteCount($item);
+    const votes = parseIntText(
+      normalizeText($item.find(".serveur-item-vote strong").first().text()),
+    );
     const players = parsePlayers(
       normalizeText(
-        $item.find(".ranking-list-item-infos-players div").first().text(),
+        $item
+          .find(".serveur-stat-left strong")
+          .not(".serveur-connection-address")
+          .first()
+          .text(),
       ),
     );
     const access = normalizeText(
-      $item.find(".ranking-list-item-infos-access div").first().text(),
+      $item.find(".serveur-connection-label").first().text(),
     );
-    const sponsored = $item.hasClass("ranking-list-item-sponsored");
+    const sponsored =
+      $item.attr("data-click-sponsored") === "true" ||
+      $item.hasClass("serveur-premium");
 
     entries.push({
       source: SOURCE_ID,
@@ -119,7 +120,7 @@ const parseEntries = (html: string): ServerEntry[] => {
       ip: ip || undefined,
       description: description || undefined,
       tags: tags.length > 0 ? tags : undefined,
-      rank: parseNumber(rankText),
+      rank,
       votes,
       players,
       access: access || undefined,
@@ -130,60 +131,68 @@ const parseEntries = (html: string): ServerEntry[] => {
   return entries;
 };
 
+const fetchPageHtml = async (
+  url: string,
+  options?: ScraperOptions,
+): Promise<string> => {
+  const response = await fetchWithRetry(url, {
+    headers: {
+      "user-agent": USER_AGENT,
+      accept: "text/html",
+    },
+    metricsTargetHost: new URL(url).host,
+    timeoutMs: options?.timeoutMs,
+    retries: options?.retries,
+  });
+  if (!response.ok) {
+    throw new Error(`Fetch failed: ${response.status} ${response.statusText}`);
+  }
+  return response.text();
+};
+
 export const serveurPriveScraper: Scraper = {
   id: SOURCE_ID,
   label: "Serveur-prive.net",
-  list: async (options) => {
-    const response = await fetchWithMetrics(BASE_URL, {
-      headers: {
-        "user-agent": "mcvue-lister/0.1",
-        accept: "text/html",
-      },
-    });
-    if (!response.ok) {
-      throw new Error(
-        `Fetch failed: ${response.status} ${response.statusText}`,
-      );
-    }
-    const html = await response.text();
-    const totalPages = parseTotalPages(html);
-    const maxPages = options?.maxPages ?? 1;
-    const pageLimit = Number.isNaN(Number(maxPages))
+  list: async (options): Promise<ScraperResult> => {
+    const concurrency = resolveConcurrency(options);
+    const baseUrl = options?.baseUrl ?? BASE_URL;
+    const fetchedAt = new Date().toISOString();
+
+    const firstPageHtml = await fetchPageHtml(baseUrl, options);
+    const $ = cheerio.load(firstPageHtml);
+    const totalPages = parseTotalPages($);
+    const entries = parseEntries(firstPageHtml);
+
+    const rawMaxPages = options?.maxPages ?? 1;
+    const maxPages = Number.isNaN(Number(rawMaxPages))
       ? totalPages
-      : Math.min(totalPages, Math.max(1, Number(maxPages)));
-    if (pageLimit < totalPages) {
-      process.stderr.write(
-        `Serveur-prive: limiting pages to ${pageLimit} of ${totalPages}.\n`,
-      );
-    }
-    const entries = parseEntries(html);
+      : Math.max(1, Number(rawMaxPages));
+    const pageLimit = Math.min(totalPages, maxPages);
+
     const pages = Array.from(
       { length: Math.max(0, pageLimit - 1) },
       (_, index) => index + 2,
     );
-    const concurrency = resolveConcurrency(options);
+
     for (let i = 0; i < pages.length; i += concurrency) {
       const batch = pages.slice(i, i + concurrency);
       const batchResponses = await Promise.all(
-        batch.map(async (page) => {
-          const pageResponse = await fetchWithMetrics(buildPageUrl(page), {
-            headers: {
-              "user-agent": "mcvue-lister/0.1",
-              accept: "text/html",
-            },
-          });
-          if (!pageResponse.ok) {
-            throw new Error(
-              `Fetch failed: ${pageResponse.status} ${pageResponse.statusText}`,
-            );
-          }
-          return pageResponse.text();
-        }),
+        batch.map((page) =>
+          fetchPageHtml(buildPageUrl(baseUrl, page), options),
+        ),
       );
       for (const pageHtml of batchResponses) {
         entries.push(...parseEntries(pageHtml));
       }
     }
-    return entries;
+
+    return {
+      source: SOURCE_ID,
+      entries,
+      fetchedAt,
+      totalPages,
+      pagesFetched: pageLimit,
+      truncated: pageLimit < totalPages,
+    };
   },
 };
