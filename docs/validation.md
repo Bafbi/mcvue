@@ -138,11 +138,11 @@ when the namespace does not exist.
 
 ## Troubleshooting
 
-| Symptom                             | Cause / action                                                                                                                                                                       |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Image tag ends in `-dirty`          | The worktree had uncommitted changes during the build. Commit or set `IMAGE_TAG` explicitly for build, deploy and validate.                                                          |
-| `ErrImagePull` / `ImagePullBackOff` | The tag was not pushed to `zot.deepmine-core.svc:5000`, or the pull path `registry.internal` does not map to it. Re-run `cluster:build` and check the printed refs.                  |
-| `job/pinger-once` fails             | Inspect `kubectl -n mcvue-audit logs job/pinger-once`. A public target may be down; the SRV path can be checked with `dig +short SRV _minecraft._tcp.play.lorania.fr`.               |
-| Lister has no entries               | The scrape returned zero entries or failed. Inspect the job logs for `Scrape failed`; the once-job exits non-zero and validation also requires `entries > 0`.                        |
-| Collector assertion fails           | Confirm the jobs use `OTEL_SERVICE_NAME=pinger-once` / `lister-once` and `OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector.mcvue-audit.svc:4317`, with `OTEL_EXPORTER_OTLP_INSECURE=true`. |
-| `kubectl port-forward` drops builds | Use the default exec mode; the cluster resets long-lived port-forward streams. Set `BUILDKIT_ADDR` only when a stable TCP endpoint is available.                                     |
+| Symptom                             | Cause / action                                                                                                                                                         |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Image tag ends in `-dirty`          | The worktree had uncommitted changes during the build. Commit or set `IMAGE_TAG` explicitly for build, deploy and validate.                                            |
+| `ErrImagePull` / `ImagePullBackOff` | The tag was not pushed to `zot.deepmine-core.svc:5000`, or the pull path `registry.internal` does not map to it. Re-run `cluster:build` and check the printed refs.    |
+| `job/pinger-once` fails             | Inspect `kubectl -n mcvue-audit logs job/pinger-once`. A public target may be down; the SRV path can be checked with `dig +short SRV _minecraft._tcp.play.lorania.fr`. |
+| Lister has no entries               | The scrape returned zero entries or failed. Inspect the job logs for `Scrape failed`; the once-job exits non-zero and validation also requires `entries > 0`.          |
+| Collector assertion fails           | Confirm the jobs use `OTEL_SERVICE_NAME=pinger-once` / `lister-once` and `OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317`, with `OTEL_EXPORTER_OTLP_INSECURE=true`.   |
+| `kubectl port-forward` drops builds | Use the default exec mode; the cluster resets long-lived port-forward streams. Set `BUILDKIT_ADDR` only when a stable TCP endpoint is available.                       |

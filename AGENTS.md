@@ -121,7 +121,7 @@ All services must implement OpenTelemetry (OTLP).
 - **Standard Env Vars**:
   - `OTEL_SERVICE_NAME` - service name reported in telemetry.
   - `OTEL_EXPORTER_OTLP_ENDPOINT` - collector endpoint, e.g.
-    `otel-collector.mcvue-audit.svc:4317`.
+    `otel-collector:4317`.
   - `OTEL_EXPORTER_OTLP_INSECURE=true` - plaintext gRPC for local/cluster use.
   - `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`.
   - Service-specific overrides: `PINGER_*` and `LISTER_*` (for example
