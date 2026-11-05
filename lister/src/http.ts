@@ -11,8 +11,23 @@ const backoffMs = (attempt: number): number => {
   return 500 * 2 ** attempt;
 };
 
-const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new Error("aborted"));
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error("aborted"));
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 export type FetchOptions = RequestInit & {
   metricsTargetHost?: string;
@@ -58,12 +73,14 @@ export const fetchWithRetry = async (
 ): Promise<Response> => {
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxRetries = options?.retries ?? DEFAULT_MAX_RETRIES;
-  const externalSignal = options?.signal;
+  const externalSignal = options?.signal ?? undefined;
 
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-    const signal = externalSignal ?? AbortSignal.timeout(timeoutMs);
+    const signal = externalSignal
+      ? AbortSignal.any([externalSignal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs);
     try {
       const response = await fetchWithMetrics(url, { ...options, signal });
       if (response.ok || !RETRYABLE_STATUSES.has(response.status)) {
@@ -78,7 +95,7 @@ export const fetchWithRetry = async (
     }
 
     if (attempt < maxRetries) {
-      await sleep(backoffMs(attempt));
+      await sleep(backoffMs(attempt), externalSignal);
     }
   }
 

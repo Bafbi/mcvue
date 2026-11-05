@@ -7,14 +7,14 @@ config_roots = [
 ]
 
 [tools]
-biome = "latest"
-bun = "latest"
+biome = "2.6.4"
+bun = "1.4.4"
 go = "1.26.10"
-golangci-lint = "latest"
-kubectl = "latest"
-kustomize = "latest"
-shellcheck = "latest"
-"github:moby/buildkit" = "latest"
+golangci-lint = "2.14.0"
+kubectl = "1.37.1"
+kustomize = "5.8.1"
+shellcheck = "0.11.0"
+"github:moby/buildkit" = "0.33.1"
 
 # Root tasks orchestrate the service-scoped tasks declared in pinger/ and
 # lister/ (mise monorepo `//` syntax) plus repository-wide checks.
@@ -23,6 +23,7 @@ description = "Run the full repository check (services, biome, compose)"
 depends = [
   "//pinger:check",
   "//lister:check",
+  "fmt:check",
   "biome:check",
   "compose:config"
 ]

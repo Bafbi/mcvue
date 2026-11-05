@@ -19,20 +19,23 @@ type otlpConfig struct {
 // Only the gRPC OTLP protocol is supported (no HTTP exporter). Endpoint
 // precedence: the flag value (which itself honors PINGER_OTLP_ENDPOINT via
 // Viper) wins over OTEL_EXPORTER_OTLP_ENDPOINT, which wins over the localhost
-// default. TLS is selected when the endpoint uses the https:// scheme or
-// OTEL_EXPORTER_OTLP_INSECURE is "false"; otherwise the insecure default is
-// preserved. OTEL_EXPORTER_OTLP_INSECURE overrides the URL scheme.
+// default. Following the OTLP specification, an explicit scheme-less endpoint
+// uses TLS unless OTEL_EXPORTER_OTLP_INSECURE=true. http:// forces plaintext,
+// https:// forces TLS, and the insecure environment variable overrides either
+// scheme.
 func resolveOTLP(flagEndpoint string) otlpConfig {
 	endpoint := flagEndpoint
 	if endpoint == "" {
 		endpoint = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
 	}
 
-	insecure := true // current insecure default for gRPC
 	if endpoint == "" {
+		// The OTLP default endpoint is plaintext localhost.
 		return otlpConfig{endpoint: "localhost:4317", insecure: true}
 	}
 
+	// The OTLP spec treats a scheme-less endpoint as secure by default.
+	insecure := false
 	switch {
 	case strings.HasPrefix(endpoint, "https://"):
 		insecure = false

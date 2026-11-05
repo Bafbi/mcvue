@@ -31,10 +31,10 @@ const normalizeText = (value: string | undefined): string | undefined => {
   return cleaned.length > 0 ? cleaned : undefined;
 };
 
-/** Parse an integer from text, tolerating thousands separators (commas). */
+/** Parse an integer from text, tolerating thousands separators (commas or spaces). */
 const parseIntText = (value: string | undefined): number | undefined => {
   if (!value) return undefined;
-  const digits = value.replace(/,/g, "").match(/\d+/);
+  const digits = value.replace(/[\s\u00a0\u202f,]/g, "").match(/\d+/);
   if (!digits) return undefined;
   const parsed = Number.parseInt(digits[0], 10);
   return Number.isNaN(parsed) ? undefined : parsed;
@@ -43,12 +43,12 @@ const parseIntText = (value: string | undefined): number | undefined => {
 const parsePlayers = (value: string | undefined): ServerEntry["players"] => {
   if (!value) return undefined;
   const normalized = value.replace(/\s+/g, " ").trim();
-  const match = normalized.match(/(\d[\d,]*)\s*\/\s*(\d[\d,]*)/);
-  if (!match) return undefined;
-  return {
-    current: parseIntText(match[1]),
-    max: parseIntText(match[2]),
-  };
+  const parts = normalized.split("/");
+  if (parts.length !== 2) return undefined;
+  const current = parseIntText(parts[0]);
+  const max = parseIntText(parts[1]);
+  if (current === undefined || max === undefined) return undefined;
+  return { current, max };
 };
 
 const parseTotalPages = ($: cheerio.CheerioAPI): number => {

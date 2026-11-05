@@ -86,7 +86,10 @@ else
   tar -C "${REPO_ROOT}" \
     --exclude=./.git \
     --exclude=./lister/node_modules \
-    --exclude=./deploy/.kustomize-overlay.\* \
+    --exclude=./deploy \
+    --exclude=./docs \
+    --exclude=./test \
+    --exclude=./.github \
     --exclude=./audit-report.html \
     -cf - . |
     "${KUBECTL_BIN}" -n "${BUILDKIT_NAMESPACE}" exec -i "${BUILDKIT_POD}" -- \

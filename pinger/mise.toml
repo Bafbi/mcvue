@@ -1,6 +1,6 @@
 [tools]
 go = "1.26.10"
-golangci-lint = "latest"
+golangci-lint = "2.14.0"
 
 [env]
 # Add any environment variables used by tests or builds

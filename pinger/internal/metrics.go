@@ -163,22 +163,25 @@ func registerMetrics(store *metricsStore) error {
 
 	_, err = meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
 		for _, status := range store.snapshot() {
+			// Keep one consistent attribute set per server so an up -> down
+			// transition updates the same series instead of creating a new one.
 			attrs := []attribute.KeyValue{
 				attribute.String("server_name", status.ServerName),
+				attribute.String("version_name", status.VersionName),
 			}
-			if status.VersionName != "" {
-				attrs = append(attrs, attribute.String("version_name", status.VersionName))
-			}
-			if status.Up {
-				observer.ObserveFloat64(latencyGauge, status.LatencyMs, metric.WithAttributes(attrs...))
-				observer.ObserveInt64(playersOnlineGauge, status.PlayersOnline, metric.WithAttributes(attrs...))
-				observer.ObserveInt64(playersMaxGauge, status.PlayersMax, metric.WithAttributes(attrs...))
-				observer.ObserveInt64(versionProtocolGauge, status.VersionProtocol, metric.WithAttributes(attrs...))
-			}
+			latency, playersOnline, playersMax, versionProtocol := 0.0, int64(0), int64(0), int64(0)
 			upValue := int64(0)
 			if status.Up {
+				latency = status.LatencyMs
+				playersOnline = status.PlayersOnline
+				playersMax = status.PlayersMax
+				versionProtocol = status.VersionProtocol
 				upValue = 1
 			}
+			observer.ObserveFloat64(latencyGauge, latency, metric.WithAttributes(attrs...))
+			observer.ObserveInt64(playersOnlineGauge, playersOnline, metric.WithAttributes(attrs...))
+			observer.ObserveInt64(playersMaxGauge, playersMax, metric.WithAttributes(attrs...))
+			observer.ObserveInt64(versionProtocolGauge, versionProtocol, metric.WithAttributes(attrs...))
 			observer.ObserveInt64(upGauge, upValue, metric.WithAttributes(attrs...))
 		}
 		return nil

@@ -108,4 +108,48 @@ describe("fetchWithRetry", () => {
     expect(response.status).toBe(404);
     expect(calls).toBe(1);
   });
+
+  test("aborts immediately when the caller signal is already aborted", async () => {
+    let calls = 0;
+    globalThis.fetch = (async (_url, init) => {
+      calls += 1;
+      if (init?.signal?.aborted) {
+        throw init.signal.reason;
+      }
+      return new Response("ok");
+    }) as typeof fetch;
+
+    const controller = new AbortController();
+    controller.abort(new Error("stop"));
+    await expect(
+      fetchWithRetry("http://example.test", {
+        signal: controller.signal,
+        retries: 2,
+        timeoutMs: 1000,
+      }),
+    ).rejects.toThrow(/stop/);
+    expect(calls).toBe(1);
+  });
+
+  test("still applies the timeout when an external signal is present", async () => {
+    globalThis.setTimeout = originalSetTimeout;
+    let calls = 0;
+    globalThis.fetch = ((_url, init) => {
+      calls += 1;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(init?.signal?.reason),
+        );
+      });
+    }) as typeof fetch;
+
+    await expect(
+      fetchWithRetry("http://example.test", {
+        signal: new AbortController().signal,
+        retries: 0,
+        timeoutMs: 20,
+      }),
+    ).rejects.toBeDefined();
+    expect(calls).toBe(1);
+  });
 });

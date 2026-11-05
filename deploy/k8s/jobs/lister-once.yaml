@@ -7,8 +7,8 @@ metadata:
     app.kubernetes.io/component: validation
     app.kubernetes.io/part-of: mcvue
 spec:
-  # Fail fast: never retry a broken once-run. Scrape errors are logged while the
-  # process exits 0, so scripts/validate.sh also asserts a non-empty scrape.
+  # Fail fast: the lister exits non-zero on scrape failure or zero entries.
+  # validate.sh still asserts a non-empty scrape and telemetry.
   backoffLimit: 0
   activeDeadlineSeconds: 300
   template:
@@ -27,6 +27,23 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: wait-for-collector
+          image: busybox:1.36
+          command: ["sh", "-c"]
+          args:
+            - |
+              for i in $(seq 1 60); do
+                if nc -z otel-collector 4317; then exit 0; fi
+                sleep 2
+              done
+              echo "collector did not become ready" >&2
+              exit 1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
       containers:
         - name: lister
           image: mcvue/lister
@@ -42,7 +59,7 @@ spec:
             - name: LISTER_VERBOSITY
               value: "3"
             - name: OTEL_SERVICE_NAME
-              value: lister
+              value: lister-once
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: otel-collector.mcvue-audit.svc:4317
             - name: OTEL_EXPORTER_OTLP_INSECURE

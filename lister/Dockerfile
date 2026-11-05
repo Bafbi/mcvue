@@ -1,4 +1,4 @@
-FROM oven/bun:1.3.6 AS deps
+FROM oven/bun:1.4.4 AS deps
 
 WORKDIR /app
 
@@ -6,7 +6,7 @@ COPY lister/package.json lister/bun.lock ./
 
 RUN bun install --frozen-lockfile
 
-FROM oven/bun:1.3.6 AS runtime
+FROM oven/bun:1.4.4 AS runtime
 
 WORKDIR /app
 

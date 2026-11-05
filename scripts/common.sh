@@ -76,3 +76,29 @@ images:
 EOF
   printf '%s\n' "${dir}"
 }
+
+# make_jobs_overlay <tag> prints the path of a temporary kustomize overlay that
+# renders only the once-validation Jobs. Used by validate.sh so a validation
+# run can never rewrite a healthy Deployment to a missing image tag.
+make_jobs_overlay() {
+  local tag="${1:?tag is required}"
+  local registry="${REGISTRY_INTERNAL:-registry.internal}"
+  local dir
+
+  dir="$(mktemp -d "${REPO_ROOT}/deploy/.kustomize-jobs.XXXXXX")"
+  cat >"${dir}/kustomization.yaml" <<EOF
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ${NAMESPACE:-mcvue-audit}
+resources:
+  - ../k8s/jobs
+images:
+  - name: mcvue/pinger
+    newName: ${registry}/mcvue/pinger
+    newTag: ${tag}
+  - name: mcvue/lister
+    newName: ${registry}/mcvue/lister
+    newTag: ${tag}
+EOF
+  printf '%s\n' "${dir}"
+}

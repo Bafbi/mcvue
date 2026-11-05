@@ -38,7 +38,7 @@ func TestResolveOTLP(t *testing.T) {
 			name:         "env endpoint used when flag empty",
 			envEndpoint:  "otlp.example.com:4317",
 			wantEndpoint: "otlp.example.com:4317",
-			wantInsecure: true,
+			wantInsecure: false,
 		},
 		{
 			name:         "default when nothing set",
@@ -58,8 +58,15 @@ func TestResolveOTLP(t *testing.T) {
 			wantInsecure: true,
 		},
 		{
-			name:         "plain endpoint stays insecure",
+			name:         "plain endpoint defaults to TLS",
 			flagEndpoint: "collector.example.com:4317",
+			wantEndpoint: "collector.example.com:4317",
+			wantInsecure: false,
+		},
+		{
+			name:         "insecure=true with plain endpoint",
+			flagEndpoint: "collector.example.com:4317",
+			envInsecure:  "true",
 			wantEndpoint: "collector.example.com:4317",
 			wantInsecure: true,
 		},

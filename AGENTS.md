@@ -113,9 +113,10 @@ Do not run cluster tasks unless you are authorized to touch the target cluster.
 All services must implement OpenTelemetry (OTLP).
 
 - **Logging**: Dual-sink strategy (OTLP + Console).
-- **Verbosity**: `-v`/`--verbosity` takes an integer level: `0` silent, `1` errors,
-  `2` warnings, `3` info, `4` debug. These levels correspond to `-v` through
-  `-vvvv` in the original service contract. The default is `1`.
+- **Verbosity**: repeat `-v` (`-v`, `-vv`, `-vvv`, `-vvvv`) or pass an explicit
+  numeric `--verbosity 0..4` (`0` silent, `1` errors, `2` warnings, `3` info,
+  `4` debug). `PINGER_VERBOSITY` / `LISTER_VERBOSITY` provide the same levels.
+  The default is `1`.
 - **Metrics**: Use `snake_case` with service prefix (e.g., `lister_jobs_total`).
 - **Standard Env Vars**:
   - `OTEL_SERVICE_NAME` - service name reported in telemetry.

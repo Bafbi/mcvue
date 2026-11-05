@@ -38,6 +38,24 @@ const fetchCalls = (): string[] =>
   (globalThis.fetch as unknown as { calls: string[] }).calls ?? [];
 
 describe("serveurPriveScraper", () => {
+  test("parses non-breaking-space thousands separators", async () => {
+    const html = fixture("serveur-prive.html")
+      .replace("<strong>9,408</strong>", "<strong>9\u202f408</strong>")
+      .replace(
+        "<strong>182 / 2,000</strong>",
+        "<strong>182 / 2\u202f000</strong>",
+      );
+    mockFetch(() => htmlResponse(html));
+
+    const result = await serveurPriveScraper.list({
+      maxPages: 1,
+      concurrency: 1,
+    });
+    const regular = result.entries[1];
+    expect(regular.votes).toBe(9408);
+    expect(regular.players).toEqual({ current: 182, max: 2000 });
+  });
+
   test("parses the current markup into entries", async () => {
     const html = fixture("serveur-prive.html");
     mockFetch(() => htmlResponse(html));

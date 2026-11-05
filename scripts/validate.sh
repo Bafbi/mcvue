@@ -12,7 +12,6 @@
 #   JOB_TIMEOUT                Once-job timeout in seconds (default 300).
 #   OTLP_TIMEOUT               Seconds to wait for collector data (default 60).
 #   REQUIRE_OTLP               Set to 0 to skip the collector assertion.
-#   REQUIRE_ALL_PINGER_TARGETS Set to 1 to fail on any failed ping target.
 #   KUBECTL                    kubectl executable override.
 set -euo pipefail
 
@@ -24,9 +23,7 @@ NAMESPACE="${NAMESPACE:-mcvue-audit}"
 JOB_TIMEOUT="${JOB_TIMEOUT:-300}"
 OTLP_TIMEOUT="${OTLP_TIMEOUT:-60}"
 REQUIRE_OTLP="${REQUIRE_OTLP:-1}"
-REQUIRE_ALL_PINGER_TARGETS="${REQUIRE_ALL_PINGER_TARGETS:-1}"
 KUBECTL_BIN="$(resolve_kubectl)"
-TAG="$(resolve_tag)"
 
 FAILURES=0
 fail() {
@@ -34,14 +31,23 @@ fail() {
   FAILURES=$((FAILURES + 1))
 }
 
-OVERLAY_DIR="$(make_overlay "${TAG}")"
-trap 'rm -rf "${OVERLAY_DIR}"' EXIT
-
-log "Validating namespace ${NAMESPACE} (IMAGE_TAG=${TAG})"
-
 if ! "${KUBECTL_BIN}" get namespace "${NAMESPACE}" >/dev/null 2>&1; then
   die "namespace ${NAMESPACE} does not exist; run scripts/deploy.sh first"
 fi
+
+# Validate the tag that is actually deployed unless the caller pins one. This
+# keeps validation read-only with respect to Deployments.
+if [[ -z "${IMAGE_TAG:-}" ]]; then
+  DEPLOYED_IMAGE="$("${KUBECTL_BIN}" -n "${NAMESPACE}" get deployment pinger \
+    -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
+  [[ -n "${DEPLOYED_IMAGE}" ]] || die "cannot determine the deployed pinger image; run scripts/deploy.sh first"
+  IMAGE_TAG="${DEPLOYED_IMAGE##*:}"
+fi
+TAG="${IMAGE_TAG}"
+JOBS_OVERLAY_DIR="$(make_jobs_overlay "${TAG}")"
+trap 'rm -rf "${JOBS_OVERLAY_DIR}"' EXIT
+
+log "Validating namespace ${NAMESPACE} (IMAGE_TAG=${TAG})"
 
 if ! "${KUBECTL_BIN}" -n "${NAMESPACE}" get service otel-collector >/dev/null 2>&1; then
   die "service/otel-collector is missing in namespace ${NAMESPACE}"
@@ -60,7 +66,7 @@ fi
 
 log "Recreating once-jobs"
 "${KUBECTL_BIN}" -n "${NAMESPACE}" delete job pinger-once lister-once --ignore-not-found
-"${KUBECTL_BIN}" apply -k "${OVERLAY_DIR}"
+"${KUBECTL_BIN}" apply -k "${JOBS_OVERLAY_DIR}"
 
 wait_for_job() {
   local job="${1:?job is required}"
@@ -103,11 +109,7 @@ if ! grep -Eq 'Ping success.*"server": "chunklock-live"' <<<"${PINGER_LOGS}"; th
   fail "pinger did not report a successful ping for chunklock-live"
 fi
 if grep -Eq 'Ping failed.*"server": "lorania-srv"' <<<"${PINGER_LOGS}"; then
-  if [[ "${REQUIRE_ALL_PINGER_TARGETS}" == "1" ]]; then
-    fail "pinger failed for lorania-srv (SRV target)"
-  else
-    log "WARN: lorania-srv did not answer (tolerated by REQUIRE_ALL_PINGER_TARGETS=0)"
-  fi
+  fail "pinger failed for lorania-srv (SRV target)"
 fi
 
 if ! grep -Fq "Scrape completed" <<<"${LISTER_LOGS}"; then
@@ -131,15 +133,15 @@ if [[ "${REQUIRE_OTLP}" == "1" ]]; then
   while ((SECONDS < deadline)); do
     COLLECTOR_LOGS="$("${KUBECTL_BIN}" -n "${NAMESPACE}" logs deployment/otel-collector \
       --since=15m --tail=-1 2>/dev/null || true)"
-    if grep -Eq 'service\.name.*pinger' <<<"${COLLECTOR_LOGS}" &&
-      grep -Eq 'service\.name.*lister' <<<"${COLLECTOR_LOGS}"; then
+    if grep -Eq 'service\.name.*pinger-once' <<<"${COLLECTOR_LOGS}" &&
+      grep -Eq 'service\.name.*lister-once' <<<"${COLLECTOR_LOGS}"; then
       OTLP_OK=1
       break
     fi
     sleep 5
   done
   if [[ "${OTLP_OK}" != "1" ]]; then
-    fail "otel-collector did not log OTLP data for both pinger and lister"
+    fail "otel-collector did not log OTLP data from the pinger-once and lister-once jobs"
   fi
 else
   log "REQUIRE_OTLP=0: skipping collector assertion"

@@ -22,6 +22,13 @@ JOB_TIMEOUT="${JOB_TIMEOUT:-300}"
 KUBECTL_BIN="$(resolve_kubectl)"
 TAG="$(resolve_tag)"
 
+# The build pushes to REGISTRY, while the cluster pulls through
+# REGISTRY_INTERNAL. Fail fast instead of deploying an unpullable tag when a
+# custom push registry is configured without a corresponding pull name.
+if [[ "${REGISTRY:-zot.deepmine-core.svc:5000}" != "zot.deepmine-core.svc:5000" && -z "${REGISTRY_INTERNAL:-}" ]]; then
+  die "REGISTRY is custom but REGISTRY_INTERNAL is unset; set the in-cluster pull registry"
+fi
+
 log "Deploying IMAGE_TAG=${TAG} to namespace ${NAMESPACE}"
 
 if [[ "${SKIP_BUILD:-0}" == "1" ]]; then
@@ -42,11 +49,6 @@ for deployment in otel-collector pinger lister; do
   "${KUBECTL_BIN}" -n "${NAMESPACE}" rollout status "deployment/${deployment}" \
     --timeout="${WAIT_TIMEOUT}"
 done
-
-# Start the once-jobs only after the collector is ready, otherwise their
-# short-lived OTLP exports race the collector startup.
-"${KUBECTL_BIN}" -n "${NAMESPACE}" delete job pinger-once lister-once --ignore-not-found
-"${KUBECTL_BIN}" apply -k "${OVERLAY_DIR}"
 
 for job in pinger-once lister-once; do
   log "Waiting for job/${job} (${JOB_TIMEOUT}s)"

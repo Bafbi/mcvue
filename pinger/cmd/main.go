@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -77,6 +78,12 @@ func resolveVerbosity(cmd *cobra.Command) (int, error) {
 		value, err := cmd.Flags().GetCount("verbose")
 		if err != nil {
 			return 0, err
+		}
+		verbosity = value
+	} else if raw, ok := os.LookupEnv("PINGER_VERBOSITY"); ok {
+		value, err := strconv.Atoi(raw)
+		if err != nil {
+			return 0, fmt.Errorf("invalid PINGER_VERBOSITY %q: %w", raw, err)
 		}
 		verbosity = value
 	}

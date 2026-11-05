@@ -76,15 +76,19 @@ mise run cluster:down
 
 Environment knobs:
 
-| Variable        | Default                                        | Purpose                             |
-| --------------- | ---------------------------------------------- | ----------------------------------- |
-| `IMAGE_TAG`     | short git SHA, `-dirty` when the tree is dirty | Image tag for build/deploy/validate |
-| `BUILDKIT_ADDR` | `tcp://127.0.0.1:1234`                         | BuildKit daemon address             |
-| `PLATFORMS`     | `linux/amd64`                                  | Build platforms                     |
-| `REGISTRY`      | `zot.deepmine-core.svc:5000`                   | Push registry                       |
-| `SKIP_BUILD`    | `0`                                            | `1` reuses already-pushed images    |
-| `NAMESPACE`     | `mcvue-audit`                                  | Target namespace                    |
-| `KUBECTL`       | `kubectl` from PATH/mise                       | kubectl override                    |
+| Variable             | Default                                        | Purpose                             |
+| -------------------- | ---------------------------------------------- | ----------------------------------- |
+| `IMAGE_TAG`          | short git SHA, `-dirty` when the tree is dirty | Image tag for build/deploy/validate |
+| `BUILDKIT_MODE`      | `exec` (or `tcp` when `BUILDKIT_ADDR` is set)  | BuildKit transport                  |
+| `BUILDKIT_ADDR`      | empty                                          | TCP BuildKit endpoint               |
+| `BUILDKIT_NAMESPACE` | `deepmine-build`                               | Namespace containing buildkitd      |
+| `BUILDKIT_POD`       | auto-detected                                  | buildkitd pod (exec mode)           |
+| `PLATFORMS`          | `linux/amd64`                                  | Build platforms                     |
+| `REGISTRY`           | `zot.deepmine-core.svc:5000`                   | Push registry                       |
+| `REGISTRY_INTERNAL`  | `registry.internal`                            | Pull registry in kustomize overlay  |
+| `SKIP_BUILD`         | `0`                                            | `1` reuses already-pushed images    |
+| `NAMESPACE`          | `mcvue-audit`                                  | Target namespace                    |
+| `KUBECTL`            | `kubectl` from PATH/mise                       | kubectl override                    |
 
 Images are pushed to `zot.deepmine-core.svc:5000/mcvue/<name>:<tag>` and pulled
 by the cluster as `registry.internal/mcvue/<name>:<tag>`. See
@@ -94,8 +98,9 @@ by the cluster as `registry.internal/mcvue/<name>:<tag>`. See
 
 - Pinger config: TOML servers/defaults; `PINGER_CONFIG` selects the file.
 - Lister config: TOML sources/defaults; `LISTER_CONFIG` selects the file.
-- Verbosity: `-v`/`--verbosity` takes `0` silent, `1` errors, `2` warnings,
-  `3` info, `4` debug (equivalent to `-v` through `-vvvv`).
+- Verbosity: repeat `-v` (`-v`, `-vv`, `-vvv`, `-vvvv`) or use the explicit
+  numeric `--verbosity 0..4` (0 silent, 1 errors, 2 warnings, 3 info,
+  4 debug). `PINGER_VERBOSITY` / `LISTER_VERBOSITY` provide the same levels.
 - OTLP: `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`,
   `OTEL_EXPORTER_OTLP_INSECURE=true`, `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`.
 - Service-specific overrides use `PINGER_*` and `LISTER_*` prefixes.
