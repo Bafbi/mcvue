@@ -238,7 +238,7 @@ export const startService = (
   sources: SourceRuntimeConfig[],
   onEntries?: (sourceId: string, entries: ServerEntry[]) => void,
 ): { stop: () => void } => {
-  const timers: NodeJS.Timeout[] = [];
+  const timers = new Set<NodeJS.Timeout>();
   const inFlight = new Map<string, boolean>();
 
   for (const source of sources) {
@@ -269,11 +269,12 @@ export const startService = (
           Math.floor(Math.random() * source.intervalMs * 0.2)
         : 5_000;
       const timer = setTimeout(() => {
+        timers.delete(timer);
         void execute()
           .then(schedule)
           .catch(() => schedule(false));
       }, delay);
-      timers.push(timer);
+      timers.add(timer);
     };
 
     void execute()
@@ -286,6 +287,7 @@ export const startService = (
       for (const timer of timers) {
         clearTimeout(timer);
       }
+      timers.clear();
     },
   };
 };
