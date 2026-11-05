@@ -97,7 +97,9 @@ applies **only** the once-jobs overlay. It:
    debug exporter shows `service.name ... pinger-once` **and**
    `service.name ... lister-once`. Using the job-specific service names proves
    the once-jobs exported telemetry, not just the long-running Deployments.
-   Set `REQUIRE_OTLP=0` to skip this assertion.
+   Set `REQUIRE_OTLP=0` to skip this assertion;
+6. with `VALIDATE_TAILNET=1`, resolves the `otel-collector` Ingress through the
+   Tailscale operator and curls `https://<hostname>/` from this host.
 
 Expected tail:
 
@@ -111,6 +113,26 @@ The script prints the full pinger and lister job logs and exits non-zero if any
 assertion fails. Both services return a non-zero exit code on ping/scrape
 failures, and the once-jobs use `backoffLimit: 0` and
 `activeDeadlineSeconds: 300`.
+
+## Tailnet ingress
+
+`deploy/k8s/ingress.yaml` creates a `networking.k8s.io/v1` Ingress with
+`ingressClassName: tailscale`. It exposes the collector health endpoint on the
+tailnet only (no `tailscale.com/funnel`), using the operator-managed proxy and
+the default `tag:k8s` tag:
+
+```sh
+kubectl -n mcvue-audit get ingress otel-collector
+# NAME             CLASS       HOSTS        ADDRESS                        PORTS
+# otel-collector   tailscale   mcvue-otel   mcvue-otel.tail41e568.ts.net   80, 443
+
+curl -fsS https://mcvue-otel.tail41e568.ts.net/
+# {"status":"Server available", ...}
+```
+
+Certificate issuance is asynchronous; the first request can return a TLS
+handshake failure for a minute or two while the operator obtains the
+`*.ts.net` certificate. The exact hostname suffix depends on the tailnet.
 
 ## 4. Inspect and tear down
 

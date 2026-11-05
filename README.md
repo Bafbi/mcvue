@@ -91,7 +91,17 @@ Environment knobs:
 | `KUBECTL`            | `kubectl` from PATH/mise                       | kubectl override                    |
 
 Images are pushed to `zot.deepmine-core.svc:5000/mcvue/<name>:<tag>` and pulled
-by the cluster as `registry.internal/mcvue/<name>:<tag>`. See
+by the cluster as `registry.internal/mcvue/<name>:<tag>`.
+
+The `otel-collector` Service is also exposed to the tailnet through the
+Tailscale operator Ingress (`ingressClassName: tailscale`, no Funnel):
+
+```sh
+kubectl -n mcvue-audit get ingress otel-collector
+curl -fsS https://mcvue-otel.tail41e568.ts.net/
+```
+
+The hostname suffix is tailnet-specific. See
 [`docs/validation.md`](docs/validation.md) for the expected output of every step.
 
 ## Service configuration and telemetry

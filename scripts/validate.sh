@@ -12,6 +12,7 @@
 #   JOB_TIMEOUT                Once-job timeout in seconds (default 300).
 #   OTLP_TIMEOUT               Seconds to wait for collector data (default 60).
 #   REQUIRE_OTLP               Set to 0 to skip the collector assertion.
+#   VALIDATE_TAILNET           Set to 1 to curl the Tailscale ingress from this host.
 #   KUBECTL                    kubectl executable override.
 set -euo pipefail
 
@@ -151,6 +152,21 @@ if [[ "${REQUIRE_OTLP}" == "1" ]]; then
   fi
 else
   log "REQUIRE_OTLP=0: skipping collector assertion"
+fi
+
+if [[ "${VALIDATE_TAILNET:-0}" == "1" ]]; then
+  INGRESS_HOST="$("${KUBECTL_BIN}" -n "${NAMESPACE}" get ingress otel-collector \
+    -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+  if [[ -z "${INGRESS_HOST}" ]]; then
+    fail "ingress/otel-collector has no Tailscale hostname"
+  else
+    log "Checking Tailscale ingress https://${INGRESS_HOST}/"
+    if ! curl -fsS --max-time 20 "https://${INGRESS_HOST}/" >/dev/null; then
+      fail "Tailscale ingress did not return a healthy response"
+    fi
+  fi
+else
+  log "VALIDATE_TAILNET=0: skipping Tailscale ingress check"
 fi
 
 if ((FAILURES > 0)); then

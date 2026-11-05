@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: otel-collector
+  labels:
+    app.kubernetes.io/name: otel-collector
+    app.kubernetes.io/part-of: mcvue
+  annotations:
+    # Tailnet-only: do not set tailscale.com/funnel, which would expose the
+    # endpoint to the public internet. The operator uses PROXY_TAGS=tag:k8s.
+    tailscale.com/hostname: mcvue-otel
+spec:
+  ingressClassName: tailscale
+  rules:
+    - host: mcvue-otel
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: otel-collector
+                port:
+                  number: 13133
+  tls:
+    - hosts:
+        - mcvue-otel
