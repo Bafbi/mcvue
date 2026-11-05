@@ -8,11 +8,15 @@ resources:
   - configmaps/pinger-config.yaml
   - configmaps/lister-config.yaml
   - configmaps/otel-collector-config.yaml
+  - configmaps/openobserve.yaml
+  - statefulsets/openobserve.yaml
   - deployments/otel-collector.yaml
   - deployments/pinger.yaml
   - deployments/lister.yaml
   - services/otel-collector.yaml
+  - services/openobserve.yaml
   - ingress.yaml
+  - ingress-openobserve.yaml
   - jobs
 
 # The delivery scripts generate a temporary overlay that rewrites these image

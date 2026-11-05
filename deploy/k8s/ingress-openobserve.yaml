@@ -1,0 +1,26 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: openobserve
+  labels:
+    app.kubernetes.io/name: openobserve
+    app.kubernetes.io/part-of: mcvue
+  annotations:
+    # Tailnet-only: no tailscale.com/funnel.
+    tailscale.com/hostname: mcvue-observe
+spec:
+  ingressClassName: tailscale
+  rules:
+    - host: mcvue-observe
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: openobserve
+                port:
+                  number: 5080
+  tls:
+    - hosts:
+        - mcvue-observe

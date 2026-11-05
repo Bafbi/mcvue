@@ -15,9 +15,34 @@ data:
           http:
             endpoint: 0.0.0.0:4318
 
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_mib: 400
+        spike_limit_mib: 100
+      batch:
+        send_batch_size: 512
+        send_batch_max_size: 1024
+        timeout: 5s
+
     exporters:
       debug:
         verbosity: detailed
+      otlphttp/openobserve:
+        endpoint: http://openobserve:5080/api/default
+        headers:
+          Authorization: Basic ${env:OPENOBSERVE_BASIC_AUTH}
+          stream-name: mcvue
+        timeout: 10s
+        retry_on_failure:
+          enabled: true
+          initial_interval: 5s
+          max_interval: 30s
+          max_elapsed_time: 300s
+        sending_queue:
+          enabled: true
+          queue_size: 1000
+          num_consumers: 4
 
     extensions:
       health_check:
@@ -31,7 +56,9 @@ data:
       pipelines:
         logs:
           receivers: [otlp]
-          exporters: [debug]
+          processors: [memory_limiter, batch]
+          exporters: [debug, otlphttp/openobserve]
         metrics:
           receivers: [otlp]
-          exporters: [debug]
+          processors: [memory_limiter, batch]
+          exporters: [debug, otlphttp/openobserve]

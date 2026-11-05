@@ -12,7 +12,10 @@
 #   JOB_TIMEOUT                Once-job timeout in seconds (default 300).
 #   OTLP_TIMEOUT               Seconds to wait for collector data (default 60).
 #   REQUIRE_OTLP               Set to 0 to skip the collector assertion.
-#   VALIDATE_TAILNET           Set to 1 to curl the Tailscale ingress from this host.
+#   REQUIRE_OPENOBSERVE        Set to 0 to skip the OpenObserve assertions.
+#   REQUIRE_OPENOBSERVE_METRICS Set to 1 to require metric streams (default 0).
+#   OPENOBSERVE_TIMEOUT        Seconds to wait for OpenObserve data (default 60).
+#   VALIDATE_TAILNET           Set to 1 to curl the Tailscale ingresses from this host.
 #   KUBECTL                    kubectl executable override.
 set -euo pipefail
 
@@ -24,6 +27,9 @@ NAMESPACE="${NAMESPACE:-mcvue-audit}"
 JOB_TIMEOUT="${JOB_TIMEOUT:-300}"
 OTLP_TIMEOUT="${OTLP_TIMEOUT:-60}"
 REQUIRE_OTLP="${REQUIRE_OTLP:-1}"
+REQUIRE_OPENOBSERVE="${REQUIRE_OPENOBSERVE:-1}"
+REQUIRE_OPENOBSERVE_METRICS="${REQUIRE_OPENOBSERVE_METRICS:-0}"
+OPENOBSERVE_TIMEOUT="${OPENOBSERVE_TIMEOUT:-60}"
 KUBECTL_BIN="$(resolve_kubectl)"
 
 FAILURES=0
@@ -46,12 +52,28 @@ if [[ -z "${IMAGE_TAG:-}" ]]; then
 fi
 TAG="${IMAGE_TAG}"
 JOBS_OVERLAY_DIR="$(make_jobs_overlay "${TAG}")"
-trap 'rm -rf "${JOBS_OVERLAY_DIR}"' EXIT
+OPENOBSERVE_PF_PID=""
+cleanup() {
+  if [[ -n "${OPENOBSERVE_PF_PID}" ]]; then
+    kill "${OPENOBSERVE_PF_PID}" >/dev/null 2>&1 || true
+  fi
+  rm -rf "${JOBS_OVERLAY_DIR}"
+}
+trap cleanup EXIT
 
 log "Validating namespace ${NAMESPACE} (IMAGE_TAG=${TAG})"
 
 if ! "${KUBECTL_BIN}" -n "${NAMESPACE}" get service otel-collector >/dev/null 2>&1; then
   die "service/otel-collector is missing in namespace ${NAMESPACE}"
+fi
+if ! "${KUBECTL_BIN}" -n "${NAMESPACE}" get service openobserve >/dev/null 2>&1; then
+  die "service/openobserve is missing in namespace ${NAMESPACE}"
+fi
+
+log "Waiting for statefulset/openobserve"
+if ! "${KUBECTL_BIN}" -n "${NAMESPACE}" rollout status statefulset/openobserve \
+  --timeout="${JOB_TIMEOUT}s"; then
+  fail "statefulset/openobserve is not ready"
 fi
 
 for deployment in otel-collector pinger lister; do
@@ -154,17 +176,98 @@ else
   log "REQUIRE_OTLP=0: skipping collector assertion"
 fi
 
-if [[ "${VALIDATE_TAILNET:-0}" == "1" ]]; then
-  INGRESS_HOST="$("${KUBECTL_BIN}" -n "${NAMESPACE}" get ingress otel-collector \
-    -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
-  if [[ -z "${INGRESS_HOST}" ]]; then
-    fail "ingress/otel-collector has no Tailscale hostname"
+if [[ "${REQUIRE_OPENOBSERVE}" == "1" ]]; then
+  log "Checking OpenObserve ingestion (timeout ${OPENOBSERVE_TIMEOUT}s)"
+  OO_EMAIL="$("${KUBECTL_BIN}" -n "${NAMESPACE}" get secret openobserve-auth \
+    -o jsonpath='{.data.ZO_ROOT_USER_EMAIL}' | base64 -d)"
+  OO_PASS="$("${KUBECTL_BIN}" -n "${NAMESPACE}" get secret openobserve-auth \
+    -o jsonpath='{.data.ZO_ROOT_USER_PASSWORD}' | base64 -d)"
+  [[ -n "${OO_EMAIL}" && -n "${OO_PASS}" ]] || fail "openobserve-auth is missing root credentials"
+
+  "${KUBECTL_BIN}" -n "${NAMESPACE}" port-forward svc/openobserve 15080:5080 \
+    >/tmp/mcvue-openobserve-port-forward.log 2>&1 &
+  OPENOBSERVE_PF_PID=$!
+
+  O2_BASE="http://127.0.0.1:15080"
+  O2_READY=0
+  O2_DEADLINE=$((SECONDS + OPENOBSERVE_TIMEOUT))
+  while ((SECONDS < O2_DEADLINE)); do
+    if curl -fsS --max-time 3 "${O2_BASE}/healthz" >/dev/null 2>&1; then
+      O2_READY=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ "${O2_READY}" != "1" ]]; then
+    fail "OpenObserve health endpoint did not become ready"
   else
-    log "Checking Tailscale ingress https://${INGRESS_HOST}/"
-    if ! curl -fsS --max-time 20 "https://${INGRESS_HOST}/" >/dev/null; then
-      fail "Tailscale ingress did not return a healthy response"
+    O2_STREAMS_OK=0
+    O2_DEADLINE=$((SECONDS + OPENOBSERVE_TIMEOUT))
+    while ((SECONDS < O2_DEADLINE)); do
+      O2_STREAMS="$(curl -fsS --max-time 5 -u "${OO_EMAIL}:${OO_PASS}" \
+        "${O2_BASE}/api/default/streams?type=logs" 2>/dev/null || true)"
+      if grep -Eq '"name"[[:space:]]*:[[:space:]]*"mcvue"' <<<"${O2_STREAMS}"; then
+        O2_STREAMS_OK=1
+        break
+      fi
+      sleep 3
+    done
+    if [[ "${O2_STREAMS_OK}" != "1" ]]; then
+      fail "OpenObserve has no mcvue log stream"
+    fi
+
+    NOW_US=$(( $(date +%s) * 1000000 ))
+    START_US=$(( NOW_US - 3600 * 1000000 ))
+    O2_LOGS_OK=0
+    O2_DEADLINE=$((SECONDS + OPENOBSERVE_TIMEOUT))
+    while ((SECONDS < O2_DEADLINE)); do
+      O2_SEARCH_BODY=$(cat <<EOF
+{"query":{"sql":"SELECT service_name, body FROM \"mcvue\" ORDER BY _timestamp DESC LIMIT 100","start_time":${START_US},"end_time":${NOW_US},"from":0,"size":100}}
+EOF
+)
+      O2_SEARCH="$(curl -fsS --max-time 10 -u "${OO_EMAIL}:${OO_PASS}" \
+        -H 'Content-Type: application/json' \
+        -X POST "${O2_BASE}/api/default/_search?type=logs" \
+        -d "${O2_SEARCH_BODY}" 2>/dev/null || true)"
+      if grep -q 'pinger-once' <<<"${O2_SEARCH}" && grep -q 'lister-once' <<<"${O2_SEARCH}"; then
+        O2_LOGS_OK=1
+        break
+      fi
+      sleep 3
+    done
+    if [[ "${O2_LOGS_OK}" != "1" ]]; then
+      fail "OpenObserve search did not find pinger-once and lister-once logs in stream mcvue"
+    else
+      log "OpenObserve found pinger-once and lister-once logs"
+    fi
+
+    O2_METRICS="$(curl -fsS --max-time 5 -u "${OO_EMAIL}:${OO_PASS}" \
+      "${O2_BASE}/api/default/streams?type=metrics" 2>/dev/null || true)"
+    if grep -Eq '"name"[[:space:]]*:[[:space:]]*"(pinger|lister)_' <<<"${O2_METRICS}"; then
+      log "OpenObserve has pinger/lister metric streams"
+    elif [[ "${REQUIRE_OPENOBSERVE_METRICS}" == "1" ]]; then
+      fail "OpenObserve has no pinger/lister metric streams"
+    else
+      log "WARN: no pinger/lister metric stream detected yet (metrics are best-effort)"
     fi
   fi
+else
+  log "REQUIRE_OPENOBSERVE=0: skipping OpenObserve assertions"
+fi
+
+if [[ "${VALIDATE_TAILNET:-0}" == "1" ]]; then
+  for ingress in otel-collector openobserve; do
+    INGRESS_HOST="$("${KUBECTL_BIN}" -n "${NAMESPACE}" get ingress "${ingress}" \
+      -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+    if [[ -z "${INGRESS_HOST}" ]]; then
+      fail "ingress/${ingress} has no Tailscale hostname"
+      continue
+    fi
+    log "Checking Tailscale ingress https://${INGRESS_HOST}/healthz"
+    if ! curl -fsS --retry 5 --retry-delay 5 --max-time 30 "https://${INGRESS_HOST}/healthz" >/dev/null; then
+      fail "Tailscale ingress https://${INGRESS_HOST}/healthz did not return a healthy response"
+    fi
+  done
 else
   log "VALIDATE_TAILNET=0: skipping Tailscale ingress check"
 fi
