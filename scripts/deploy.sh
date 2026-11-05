@@ -43,6 +43,11 @@ for deployment in otel-collector pinger lister; do
     --timeout="${WAIT_TIMEOUT}"
 done
 
+# Start the once-jobs only after the collector is ready, otherwise their
+# short-lived OTLP exports race the collector startup.
+"${KUBECTL_BIN}" -n "${NAMESPACE}" delete job pinger-once lister-once --ignore-not-found
+"${KUBECTL_BIN}" apply -k "${OVERLAY_DIR}"
+
 for job in pinger-once lister-once; do
   log "Waiting for job/${job} (${JOB_TIMEOUT}s)"
   if ! "${KUBECTL_BIN}" -n "${NAMESPACE}" wait \

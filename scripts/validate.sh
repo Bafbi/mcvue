@@ -24,7 +24,7 @@ NAMESPACE="${NAMESPACE:-mcvue-audit}"
 JOB_TIMEOUT="${JOB_TIMEOUT:-300}"
 OTLP_TIMEOUT="${OTLP_TIMEOUT:-60}"
 REQUIRE_OTLP="${REQUIRE_OTLP:-1}"
-REQUIRE_ALL_PINGER_TARGETS="${REQUIRE_ALL_PINGER_TARGETS:-0}"
+REQUIRE_ALL_PINGER_TARGETS="${REQUIRE_ALL_PINGER_TARGETS:-1}"
 KUBECTL_BIN="$(resolve_kubectl)"
 TAG="$(resolve_tag)"
 
@@ -99,14 +99,14 @@ LISTER_LOGS="$("${KUBECTL_BIN}" -n "${NAMESPACE}" logs job/lister-once --all-con
 printf '\n===== pinger-once logs =====\n%s\n' "${PINGER_LOGS}"
 printf '\n===== lister-once logs =====\n%s\n' "${LISTER_LOGS}"
 
-if ! grep -Fq "Ping success for survival-local" <<<"${PINGER_LOGS}"; then
-  fail "pinger did not report a successful ping for survival-local"
+if ! grep -Eq 'Ping success.*"server": "chunklock-live"' <<<"${PINGER_LOGS}"; then
+  fail "pinger did not report a successful ping for chunklock-live"
 fi
-if grep -Fq "Ping failed for lorania-srv" <<<"${PINGER_LOGS}"; then
+if grep -Eq 'Ping failed.*"server": "lorania-srv"' <<<"${PINGER_LOGS}"; then
   if [[ "${REQUIRE_ALL_PINGER_TARGETS}" == "1" ]]; then
     fail "pinger failed for lorania-srv (SRV target)"
   else
-    log "WARN: lorania-srv did not answer on plain TCP/25565; local target validated (set REQUIRE_ALL_PINGER_TARGETS=1 to require it)"
+    log "WARN: lorania-srv did not answer (tolerated by REQUIRE_ALL_PINGER_TARGETS=0)"
   fi
 fi
 

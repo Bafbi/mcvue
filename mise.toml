@@ -9,7 +9,7 @@ config_roots = [
 [tools]
 biome = "latest"
 bun = "latest"
-go = "1.25"
+go = "1.26.10"
 golangci-lint = "latest"
 kubectl = "latest"
 kustomize = "latest"

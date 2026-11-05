@@ -17,13 +17,14 @@ data:
     backoff_max = "2m"
     backoff_multiplier = 1.2
 
-    # In-cluster Minecraft server used as the deterministic validation target.
+    # Public baseline target. The in-cluster deepmine servers are protected by
+    # a default-deny NetworkPolicy, so a public server is used for cluster
+    # validation; the live-host smoke test covers the real protocol path.
     [[servers]]
-    name = "survival-local"
-    address = "survival.deepmine-dev-net-demo.svc.cluster.local"
-    port = 25565
+    name = "chunklock-live"
+    address = "sp.chunklock.com"
 
-    # Public SRV-based target (validates DNS SRV resolution when supported).
+    # Public SRV-only target: validates _minecraft._tcp DNS resolution.
     [[servers]]
     name = "lorania-srv"
     address = "play.lorania.fr"
