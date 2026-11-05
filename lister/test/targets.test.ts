@@ -38,6 +38,14 @@ describe("extractTargets", () => {
     ]);
   });
 
+  test("rejects malformed multi-colon hosts and keeps bare IPv6", () => {
+    const targets = extractTargets([
+      entry("bad", "host:1:2"),
+      entry("v6", "2001:db8::1"),
+    ]);
+    expect(targets).toEqual([{ name: "v6", address: "2001:db8::1" }]);
+  });
+
   test("deduplicates by address and port, keeping the first rank", () => {
     const targets = extractTargets([
       entry("first", "mc.example.com"),

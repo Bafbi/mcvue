@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+var discoveryHTTPClient = &http.Client{}
+
 type discoveryPayload struct {
 	GeneratedAt string            `json:"generated_at"`
 	Sources     []string          `json:"sources"`
@@ -23,7 +25,6 @@ type discoveryTarget struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
 	Port    int    `json:"port"`
-	Access  string `json:"access"`
 }
 
 // fetchDiscovery retrieves the lister target snapshot. The caller owns the
@@ -46,8 +47,7 @@ func fetchDiscovery(ctx context.Context, endpoint string, timeout time.Duration)
 	}
 	req.Header.Set("Accept", "application/json")
 
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Do(req)
+	resp, err := discoveryHTTPClient.Do(req)
 	if err != nil {
 		return discoveryPayload{}, err
 	}
@@ -79,10 +79,6 @@ func discoveredServers(payload discoveryPayload, defaults DefaultsConfig, maxTar
 		}
 		address := strings.TrimSpace(target.Address)
 		if address == "" {
-			continue
-		}
-		access := strings.ToLower(strings.TrimSpace(target.Access))
-		if strings.Contains(access, "bedrock") && !strings.Contains(access, "java") {
 			continue
 		}
 		if target.Port < 0 || target.Port > 65535 {
@@ -138,6 +134,9 @@ func resolveDiscovered(ctx context.Context, servers []ServerConfig, resolver srv
 	return specs, nil
 }
 
+// serverKey identifies a target by its advertised host:port (the virtual host
+// clients connect to), not the SRV backend it resolves to. Distinct virtual
+// hosts may share a backend and must remain separate metric series/goroutines.
 func serverKey(server serverSpec) string {
-	return strings.ToLower(net.JoinHostPort(server.DialHost, strconv.Itoa(server.DialPort)))
+	return strings.ToLower(net.JoinHostPort(server.Host, strconv.Itoa(server.Port)))
 }

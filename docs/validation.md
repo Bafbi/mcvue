@@ -100,13 +100,14 @@ applies **only** the once-jobs overlay. It:
 3. asserts the pinger log contains a successful `Ping success` for
    `chunklock-live` and no `Ping failed` for `lorania-srv`. The SRV target is
    resolved through `_minecraft._tcp.play.lorania.fr` to
-   `mc.lorania.fr:22054`; any target failure makes the once-job exit non-zero;
+   `mc.lorania.fr:22054`. Static canaries are strict; individual discovered
+   target failures are optional and do not fail the once-job;
 4. asserts the lister log contains `Scrape completed` and an `"entries":N` value
    greater than zero;
 5. port-forwards `service/lister` and requires `/targets` to return a non-empty
    target set; then requires the pinger log to contain `Discovery loaded` with
-   `discovered > 0` and at least one ping attempt for a non-canary target. Set
-   `REQUIRE_DISCOVERY=0` to skip;
+   `discovered > 0`, at least one ping attempt for a non-canary target, and at
+   least one non-canary `Ping success`. Set `REQUIRE_DISCOVERY=0` to skip;
 6. polls the collector logs (up to `OTLP_TIMEOUT`, default 60s) until the
    debug exporter shows `service.name ... pinger-once` **and**
    `service.name ... lister-once`. Using the job-specific service names proves

@@ -9,16 +9,13 @@ import (
 	"time"
 )
 
-func TestDiscoveredServersFiltersAndCaps(t *testing.T) {
+func TestDiscoveredServersDeduplicatesAndCaps(t *testing.T) {
 	defaults := DefaultsConfig{Interval: Duration(time.Minute)}
 	payload := discoveryPayload{
 		Targets: []discoveryTarget{
 			{Name: "plain", Address: "mc.example.com"},
 			{Name: "explicit", Address: "play.example.com", Port: 25566},
-			{Name: "bedrock", Address: "bedrock.example.com", Port: 19132, Access: "Bedrock"},
-			{Name: "both", Address: "both.example.com", Access: "Java & Bedrock"},
 			{Name: "duplicate", Address: "mc.example.com"},
-			{Name: "bad", Address: "https://example.com/link"},
 		},
 	}
 	servers := discoveredServers(payload, defaults, 2)
@@ -27,6 +24,9 @@ func TestDiscoveredServersFiltersAndCaps(t *testing.T) {
 	}
 	if servers[0].Address != "mc.example.com" || servers[0].Port != 0 {
 		t.Fatalf("first = %+v, want mc.example.com with no explicit port", servers[0])
+	}
+	if servers[1].Address != "play.example.com" || servers[1].Port != 25566 {
+		t.Fatalf("second = %+v, want explicit port", servers[1])
 	}
 }
 

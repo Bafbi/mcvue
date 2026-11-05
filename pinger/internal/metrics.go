@@ -81,7 +81,7 @@ func (telemetry *pingerTelemetry) setTargets(total, discovered int) {
 	atomic.StoreInt64(&telemetry.discovered, int64(discovered))
 }
 
-func (telemetry *pingerTelemetry) recordPing(ctx context.Context, serverName, serverAddress string, success bool) {
+func (telemetry *pingerTelemetry) recordPing(ctx context.Context, serverName string, success bool) {
 	if telemetry == nil {
 		return
 	}
@@ -91,7 +91,6 @@ func (telemetry *pingerTelemetry) recordPing(ctx context.Context, serverName, se
 	}
 	telemetry.pingsTotal.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("server_name", serverName),
-		attribute.String("server_address", serverAddress),
 		attribute.String("status", status),
 	))
 }

@@ -23,10 +23,11 @@ type targetManager struct {
 	telemetry *pingerTelemetry
 	resolver  srvResolver
 
-	mu      sync.Mutex
-	targets map[string]*managedTarget
-	static  []serverSpec
-	wg      sync.WaitGroup
+	mu       sync.Mutex
+	targets  map[string]*managedTarget
+	static   []serverSpec
+	stopped  bool
+	lastSeen string
 }
 
 func newTargetManager(
@@ -54,25 +55,30 @@ func (manager *targetManager) setStatic(servers []serverSpec) {
 }
 
 // apply reconciles the desired set (static + discovered) with running loops.
-// Removed targets are cancelled and their metric series are deleted; new
-// targets start immediately.
+// Static canaries win collisions, removed/changed targets are cancelled, and
+// new targets start immediately.
 func (manager *targetManager) apply(discovered []serverSpec) {
 	if manager.ctx.Err() != nil {
 		return
 	}
 	manager.mu.Lock()
+	if manager.stopped {
+		manager.mu.Unlock()
+		return
+	}
 
 	desired := make(map[string]serverSpec, len(manager.static)+len(discovered))
-	for _, server := range manager.static {
+	for _, server := range discovered {
 		desired[serverKey(server)] = server
 	}
-	for _, server := range discovered {
+	for _, server := range manager.static {
 		desired[serverKey(server)] = server
 	}
 
 	var stopping []*managedTarget
 	for key, target := range manager.targets {
-		if _, ok := desired[key]; !ok {
+		wanted, ok := desired[key]
+		if !ok || target.spec != wanted {
 			target.cancel()
 			stopping = append(stopping, target)
 			delete(manager.targets, key)
@@ -89,14 +95,11 @@ func (manager *targetManager) apply(discovered []serverSpec) {
 			done:   make(chan struct{}),
 		}
 		manager.targets[key] = target
-		manager.wg.Add(1)
 		go func(target *managedTarget) {
-			defer manager.wg.Done()
 			defer close(target.done)
 			runServerLoop(targetCtx, target.spec, manager.store, manager.telemetry)
 		}(target)
 	}
-
 	manager.mu.Unlock()
 
 	for _, target := range stopping {
@@ -130,6 +133,9 @@ func (manager *targetManager) runDiscovery(ctx context.Context, discovery Discov
 			zap.L().Error("Discovery failed; keeping last-known targets", zap.Error(err))
 			return nil, false
 		}
+		if payload.GeneratedAt != "" && payload.GeneratedAt == manager.lastSeen {
+			return nil, true
+		}
 		targets := discoveredServers(payload, manager.cfg.Defaults, discovery.MaxTargets)
 		if len(targets) == 0 {
 			zap.L().Warn("Discovery returned no targets; keeping last-known targets")
@@ -140,6 +146,7 @@ func (manager *targetManager) runDiscovery(ctx context.Context, discovery Discov
 			zap.L().Error("Resolving discovered servers failed; keeping last-known targets", zap.Error(err))
 			return nil, false
 		}
+		manager.lastSeen = payload.GeneratedAt
 		zap.L().Info("Discovery loaded",
 			zap.Int("discovered", len(specs)),
 			zap.String("generated_at", payload.GeneratedAt),
@@ -153,7 +160,9 @@ func (manager *targetManager) runDiscovery(ctx context.Context, discovery Discov
 	deadline := time.Now().Add(discovery.BootstrapTimeout.Duration())
 	for {
 		if specs, ok := fetch(); ok {
-			manager.apply(specs)
+			if specs != nil {
+				manager.apply(specs)
+			}
 			break
 		}
 		if time.Now().After(deadline) {
@@ -174,7 +183,7 @@ func (manager *targetManager) runDiscovery(ctx context.Context, discovery Discov
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if specs, ok := fetch(); ok {
+			if specs, ok := fetch(); ok && specs != nil {
 				manager.apply(specs)
 			}
 		}
@@ -183,9 +192,16 @@ func (manager *targetManager) runDiscovery(ctx context.Context, discovery Discov
 
 func (manager *targetManager) stop() {
 	manager.mu.Lock()
+	manager.stopped = true
+	stopping := make([]*managedTarget, 0, len(manager.targets))
 	for _, target := range manager.targets {
 		target.cancel()
+		stopping = append(stopping, target)
 	}
+	manager.targets = make(map[string]*managedTarget)
 	manager.mu.Unlock()
-	manager.wg.Wait()
+
+	for _, target := range stopping {
+		<-target.done
+	}
 }

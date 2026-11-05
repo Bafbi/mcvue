@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { ServerEntry } from "./types";
 
 /** Hard cap shared by the lister and the pinger discovery client. */
@@ -41,6 +42,9 @@ const splitHostPort = (
     const [address, rawPort] = value.split(":");
     if (!address || !/^\d+$/.test(rawPort)) return null;
     return { address, port: Number.parseInt(rawPort, 10) };
+  }
+  if ((value.match(/:/g) ?? []).length > 1) {
+    return isIP(value) ? { address: value } : null;
   }
   return { address: value };
 };

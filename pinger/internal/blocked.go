@@ -6,13 +6,21 @@ import (
 	"syscall"
 )
 
-var cgnat = func() *net.IPNet {
-	_, network, err := net.ParseCIDR("100.64.0.0/10")
+func mustCIDR(value string) *net.IPNet {
+	_, network, err := net.ParseCIDR(value)
 	if err != nil {
 		panic(err)
 	}
 	return network
-}()
+}
+
+var nonPublicPrefixes = []*net.IPNet{
+	mustCIDR("100.64.0.0/10"),   // CGNAT
+	mustCIDR("192.0.2.0/24"),    // TEST-NET-1
+	mustCIDR("198.51.100.0/24"), // TEST-NET-2
+	mustCIDR("203.0.113.0/24"),  // TEST-NET-3
+	mustCIDR("198.18.0.0/15"),   // benchmarking
+}
 
 // isBlockedIP reports whether a discovered target resolves to a non-public
 // address. Discovered addresses come from an untrusted public listing, so the
@@ -25,7 +33,12 @@ func isBlockedIP(ip net.IP) bool {
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
 		return true
 	}
-	return cgnat.Contains(ip)
+	for _, prefix := range nonPublicPrefixes {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // blockPrivateControl is a net.Dialer.Control hook that inspects the resolved

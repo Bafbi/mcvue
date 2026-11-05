@@ -326,14 +326,14 @@ func countOutcomes(outcomes []pingOutcome) (succeeded, failed, optionalFailed in
 // visible at the default verbosity.
 func recordPingResult(ctx context.Context, server serverSpec, status pingResult, err error, store *metricsStore, telemetry *pingerTelemetry) {
 	key := serverKey(server)
-	address := net.JoinHostPort(server.DialHost, strconv.Itoa(server.DialPort))
+	address := net.JoinHostPort(server.Host, strconv.Itoa(server.Port))
 	if err != nil {
 		zap.L().Error("Ping failed", zap.String("server", server.Name), zap.String("address", address), zap.Error(err))
 		if store != nil {
 			store.update(key, statusSnapshot{Up: false, ServerName: server.Name, ServerAddress: address})
 		}
 		if telemetry != nil {
-			telemetry.recordPing(ctx, server.Name, address, false)
+			telemetry.recordPing(ctx, server.Name, false)
 		}
 		return
 	}
@@ -352,7 +352,7 @@ func recordPingResult(ctx context.Context, server serverSpec, status pingResult,
 		})
 	}
 	if telemetry != nil {
-		telemetry.recordPing(ctx, server.Name, address, true)
+		telemetry.recordPing(ctx, server.Name, true)
 	}
 }
 

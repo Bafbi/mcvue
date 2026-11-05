@@ -242,12 +242,12 @@ export const startService = (
   const inFlight = new Map<string, boolean>();
 
   for (const source of sources) {
-    const execute = async (): Promise<void> => {
+    const execute = async (): Promise<boolean> => {
       if (inFlight.get(source.id)) {
         service.warn("Skipping run: previous run still in flight", {
           source: source.id,
         });
-        return;
+        return true;
       }
       inFlight.set(source.id, true);
       service.info("Scrape starting", {
@@ -255,22 +255,30 @@ export const startService = (
         intervalMs: source.intervalMs,
       });
       try {
-        await runOnce(service, source, onEntries);
+        return await runOnce(service, source, onEntries);
       } finally {
         inFlight.set(source.id, false);
       }
     };
 
-    const schedule = () => {
-      // Add jitter (up to 20% of the interval) so sources do not fire in lockstep.
-      const jitterMs = Math.floor(Math.random() * source.intervalMs * 0.2);
+    const schedule = (ok: boolean) => {
+      // Retry a failed first scrape quickly so /readyz and discovery do not
+      // wait a full interval; use the normal interval once a scrape succeeds.
+      const delay = ok
+        ? source.intervalMs +
+          Math.floor(Math.random() * source.intervalMs * 0.2)
+        : 5_000;
       const timer = setTimeout(() => {
-        void execute().finally(schedule);
-      }, source.intervalMs + jitterMs);
+        void execute()
+          .then(schedule)
+          .catch(() => schedule(false));
+      }, delay);
       timers.push(timer);
     };
 
-    void execute().finally(schedule);
+    void execute()
+      .then(schedule)
+      .catch(() => schedule(false));
   }
 
   return {

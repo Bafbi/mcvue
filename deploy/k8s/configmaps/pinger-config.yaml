@@ -24,9 +24,9 @@ data:
     bootstrap_timeout = "90s"
     max_targets = 200
 
-    # Public baseline target. The in-cluster deepmine servers are protected by
-    # a default-deny NetworkPolicy, so a public server is used for cluster
-    # validation; the live-host smoke test covers the real protocol path.
+    # Public baseline target. The deepmine demo namespace has a default-deny
+    # NetworkPolicy, so a public server is used for cluster validation; the
+    # live-host smoke test covers the real protocol path.
     [[servers]]
     name = "chunklock-live"
     address = "sp.chunklock.com"

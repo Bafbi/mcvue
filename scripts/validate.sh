@@ -220,6 +220,14 @@ if [[ "${REQUIRE_DISCOVERY}" == "1" ]]; then
   else
     log "Pinger attempted ${ATTEMPTS} unique servers (2 static canaries + discovered)"
   fi
+
+  SUCCESSES="$(grep -c 'Ping success' <<<"${PINGER_LOGS}" || true)"
+  CANARY_SUCCESSES="$(grep -Ec 'Ping success.*"server": "(chunklock-live|lorania-srv)"' <<<"${PINGER_LOGS}" || true)"
+  if ((SUCCESSES - CANARY_SUCCESSES <= 0)); then
+    fail "no discovered target succeeded (successes=${SUCCESSES}, canaries=${CANARY_SUCCESSES})"
+  else
+    log "Discovered targets succeeded (non-canary successes=$((SUCCESSES - CANARY_SUCCESSES)))"
+  fi
 else
   log "REQUIRE_DISCOVERY=0: skipping discovery assertions"
 fi
